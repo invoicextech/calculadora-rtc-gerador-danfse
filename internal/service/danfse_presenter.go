@@ -84,7 +84,13 @@ func (p *ServicoApresentacaoDanfse) montarAcesso(nota models.NFSe) presentation.
 	tipoEmitente := presentation.MapearTipoEmitente(dps.TpEmit)
 	situacao := presentation.MapearCStat(nota.InfNFSe.CStat)
 	finalidade := "-"
-	if dps.IBSCBS != nil && dps.IBSCBS.FinNFSe != nil {
+	if dps.FinNFSe != nil {
+		// 1/2 are NT009 domain labels for the new path, but both consulted XSDs
+		// (previous production and restricted 20/10) enumerate only 0. XML
+		// unmarshalling here does not assert XSD validity.
+		finalidade = presentation.MapearFinalidadeNFSe(*dps.FinNFSe)
+	} else if dps.IBSCBS != nil && dps.IBSCBS.FinNFSe != nil && *dps.IBSCBS.FinNFSe == 0 {
+		// The legacy path is limited to the documented 0 value; don't invent labels.
 		finalidade = presentation.MapearFinalidadeNFSe(*dps.IBSCBS.FinNFSe)
 	}
 	return presentation.DadosAcesso{
@@ -106,7 +112,7 @@ func (p *ServicoApresentacaoDanfse) montarPartes(nota models.NFSe) presentation.
 	dps := nota.InfNFSe.DPS.InfDPS
 	dadosPartes := presentation.DadosPartes{}
 
-	// Emitente
+	// Prestador/fornecedor; o nome interno Emitente é mantido por compatibilidade.
 	dadosPartes.Emitente = p.montarEmitente(nota, nota.InfNFSe.Emit)
 
 	// Tomador
@@ -147,26 +153,82 @@ func (p *ServicoApresentacaoDanfse) montarPartes(nota models.NFSe) presentation.
 
 func (p *ServicoApresentacaoDanfse) montarEmitente(nota models.NFSe, e models.Emitente) presentation.SecaoParte {
 	dps := nota.InfNFSe.DPS.InfDPS
-	simplesNacional := "-"
-	regimeApuracaoSN := "-"
+	prest := models.Prestador{}
 	if dps.Prest != nil {
-		simplesNacional = presentation.MapearOpcaoSimplesNacional(dps.Prest.RegTrib.OpSimpNac)
-		regimeApuracaoSN = presentation.MapearRegimeApuracaoSN(dps.Prest.RegTrib.RegApTribSN)
+		prest = *dps.Prest
 	}
-	return presentation.SecaoParte{
-		Titulo:             "PRESTADOR / FORNECEDOR",
-		CNPJCPFNIF:         presentation.TracoSeVazio(presentation.FormatarDocumento(presentation.PrimeiroNaoVazio(e.CNPJ, e.CPF, e.NIF))),
-		InscricaoMunicipal: presentation.TracoSeVazio(e.IM),
-		Telefone:           presentation.TracoSeVazio(presentation.FormatarTelefone(e.Fone)),
-		Nome:               presentation.TracoSeVazio(e.XNome),
-		MunicipioUF:        presentation.FormatarMunicipioUF(e.EnderNac.XMun, e.EnderNac.UF),
-		CodigoIBGECEP:      presentation.FormatarCodigoIBGECEP(e.EnderNac.CMun, e.EnderNac.CEP),
-		Endereco:           presentation.TracoSeVazio(presentation.MontarEndereco(e.EnderNac.XLgr, e.EnderNac.Nro, e.EnderNac.XCpl, e.EnderNac.XBairro)),
-		Email:              presentation.TracoSeVazio(e.Email),
-		Visivel:            true,
-		SimplesNacional:    simplesNacional,
-		RegimeApuracaoSN:   regimeApuracaoSN,
+	partePrestador := models.Tomador{
+		CNPJ: prest.CNPJ, CPF: prest.CPF, NIF: prest.NIF,
+		IM: prest.IM, XNome: prest.XNome, Fone: prest.Fone, Email: prest.Email, End: prest.End,
 	}
+	if dps.TpEmit == 1 {
+		prestTipo, prestID := "", ""
+		if strings.TrimSpace(prest.CNPJ) != "" {
+			prestTipo, prestID = "CNPJ", strings.TrimSpace(prest.CNPJ)
+		} else if strings.TrimSpace(prest.CPF) != "" {
+			prestTipo, prestID = "CPF", strings.TrimSpace(prest.CPF)
+		} else if strings.TrimSpace(prest.NIF) != "" {
+			prestTipo, prestID = "NIF", strings.TrimSpace(prest.NIF)
+		}
+		emitTipo, emitID := "", ""
+		if strings.TrimSpace(e.CNPJ) != "" {
+			emitTipo, emitID = "CNPJ", strings.TrimSpace(e.CNPJ)
+		} else if strings.TrimSpace(e.CPF) != "" {
+			emitTipo, emitID = "CPF", strings.TrimSpace(e.CPF)
+		} else if strings.TrimSpace(e.NIF) != "" {
+			emitTipo, emitID = "NIF", strings.TrimSpace(e.NIF)
+		}
+		// A identidade do prestador é autoritativa. Uma identidade selecionada
+		// divergente (tipo ou valor) proíbe qualquer complemento a partir de emit.
+		identidadesConflitam := prestTipo != "" && emitTipo != "" && (prestTipo != emitTipo || prestID != emitID)
+		if !identidadesConflitam {
+			if prestTipo == "" && prest.CNaoNIF == nil {
+				switch emitTipo {
+				case "CNPJ":
+					partePrestador.CNPJ = e.CNPJ
+				case "CPF":
+					partePrestador.CPF = e.CPF
+				case "NIF":
+					partePrestador.NIF = e.NIF
+				}
+			}
+			if strings.TrimSpace(partePrestador.XNome) == "" {
+				partePrestador.XNome = e.XNome
+			}
+			if strings.TrimSpace(partePrestador.IM) == "" {
+				partePrestador.IM = e.IM
+			}
+			if strings.TrimSpace(partePrestador.Fone) == "" {
+				partePrestador.Fone = e.Fone
+			}
+			if strings.TrimSpace(partePrestador.Email) == "" {
+				partePrestador.Email = e.Email
+			}
+			if partePrestador.End == nil {
+				n := e.EnderNac
+				nacionalPresente := strings.TrimSpace(n.XLgr+n.Nro+n.XCpl+n.XBairro+n.XMun+n.CMun+n.UF+n.CEP) != ""
+				if nacionalPresente {
+					partePrestador.End = &models.EnderecoTomador{
+						XLgr: n.XLgr, Nro: n.Nro, XCpl: n.XCpl, XBairro: n.XBairro,
+						EndNac: &models.EndNac{XMun: n.XMun, CMun: n.CMun, UF: n.UF, CEP: n.CEP},
+					}
+				} else if e.EnderExt != nil {
+					partePrestador.End = &models.EnderecoTomador{EndExt: e.EnderExt}
+				}
+			}
+		}
+	}
+
+	parte := p.montarTomador(partePrestador)
+	parte.Titulo = "PRESTADOR / FORNECEDOR"
+	if dps.Prest != nil {
+		parte.SimplesNacional = presentation.MapearOpcaoSimplesNacional(prest.RegTrib.OpSimpNac)
+		parte.RegimeApuracaoSN = presentation.MapearRegimeApuracaoSN(prest.RegTrib.RegApTribSN)
+	} else {
+		parte.SimplesNacional = "-"
+		parte.RegimeApuracaoSN = "-"
+	}
+	return parte
 }
 
 func (p *ServicoApresentacaoDanfse) montarTomador(t models.Tomador) presentation.SecaoParte {
@@ -176,13 +238,18 @@ func (p *ServicoApresentacaoDanfse) montarTomador(t models.Tomador) presentation
 	if t.End != nil && t.End.EndNac != nil {
 		municipioUF = presentation.FormatarMunicipioUF(t.End.EndNac.XMun, t.End.EndNac.UF)
 		ibgeCep = presentation.FormatarCodigoIBGECEP(t.End.EndNac.CMun, t.End.EndNac.CEP)
+	} else if t.End != nil && t.End.EndExt != nil {
+		municipioUF = presentation.TracoSeVazio(t.End.EndExt.XCidade)
+		if codigo := presentation.TracoSeVazio(t.End.EndExt.CEndPost); codigo != "-" {
+			ibgeCep = codigo + " (ext)"
+		}
 	}
 	if t.End != nil {
 		endereco = presentation.TracoSeVazio(presentation.MontarEndereco(t.End.XLgr, t.End.Nro, t.End.XCpl, t.End.XBairro))
 	}
 	return presentation.SecaoParte{
 		Titulo:             "TOMADOR / ADQUIRENTE",
-		CNPJCPFNIF:         presentation.TracoSeVazio(presentation.FormatarDocumento(presentation.PrimeiroNaoVazio(t.CNPJ, t.CPF, t.NIF))),
+		CNPJCPFNIF:         presentation.TracoSeVazio(presentation.FormatarDocumento(t.CNPJ, t.CPF, t.NIF)),
 		InscricaoMunicipal: presentation.TracoSeVazio(t.IM),
 		Telefone:           presentation.TracoSeVazio(presentation.FormatarTelefone(t.Fone)),
 		Nome:               presentation.TracoSeVazio(t.XNome),
@@ -216,13 +283,18 @@ func (p *ServicoApresentacaoDanfse) montarDestinatario(nota models.NFSe) present
 	if destinatario.End != nil && destinatario.End.EndNac != nil {
 		municipioUF = presentation.FormatarMunicipioUF(destinatario.End.EndNac.XMun, destinatario.End.EndNac.UF)
 		ibgeCep = presentation.FormatarCodigoIBGECEP(destinatario.End.EndNac.CMun, destinatario.End.EndNac.CEP)
+	} else if destinatario.End != nil && destinatario.End.EndExt != nil {
+		municipioUF = presentation.TracoSeVazio(destinatario.End.EndExt.XCidade)
+		if codigo := presentation.TracoSeVazio(destinatario.End.EndExt.CEndPost); codigo != "-" {
+			ibgeCep = codigo + " (ext)"
+		}
 	}
 	if destinatario.End != nil {
 		endereco = presentation.TracoSeVazio(presentation.MontarEndereco(destinatario.End.XLgr, destinatario.End.Nro, destinatario.End.XCpl, destinatario.End.XBairro))
 	}
 	return presentation.SecaoParte{
 		Titulo:        "DESTINATÁRIO DA OPERAÇÃO",
-		CNPJCPFNIF:    presentation.TracoSeVazio(presentation.FormatarDocumento(presentation.PrimeiroNaoVazio(destinatario.CNPJ, destinatario.CPF, destinatario.NIF))),
+		CNPJCPFNIF:    presentation.TracoSeVazio(presentation.FormatarDocumento(destinatario.CNPJ, destinatario.CPF, destinatario.NIF)),
 		Telefone:      presentation.TracoSeVazio(presentation.FormatarTelefone(destinatario.Fone)),
 		Nome:          presentation.TracoSeVazio(destinatario.XNome),
 		MunicipioUF:   municipioUF,
@@ -240,11 +312,16 @@ func (p *ServicoApresentacaoDanfse) montarIntermediario(i models.Interm) present
 	if i.End.EndNac != nil {
 		municipioUF = presentation.FormatarMunicipioUF(i.End.EndNac.XMun, i.End.EndNac.UF)
 		ibgeCep = presentation.FormatarCodigoIBGECEP(i.End.EndNac.CMun, i.End.EndNac.CEP)
+	} else if i.End.EndExt != nil {
+		municipioUF = presentation.TracoSeVazio(i.End.EndExt.XCidade)
+		if codigo := presentation.TracoSeVazio(i.End.EndExt.CEndPost); codigo != "-" {
+			ibgeCep = codigo + " (ext)"
+		}
 	}
 	endereco = presentation.TracoSeVazio(presentation.MontarEndereco(i.End.XLgr, i.End.Nro, i.End.XCpl, i.End.XBairro))
 	return presentation.SecaoParte{
 		Titulo:             "INTERMEDIÁRIO DA OPERAÇÃO",
-		CNPJCPFNIF:         presentation.TracoSeVazio(presentation.FormatarDocumento(presentation.PrimeiroNaoVazio(i.CNPJ, i.CPF, i.NIF))),
+		CNPJCPFNIF:         presentation.TracoSeVazio(presentation.FormatarDocumento(i.CNPJ, i.CPF, i.NIF)),
 		InscricaoMunicipal: presentation.TracoSeVazio(i.IM),
 		Telefone:           presentation.TracoSeVazio(presentation.FormatarTelefone(i.Fone)),
 		Nome:               presentation.TracoSeVazio(i.XNome),
@@ -299,9 +376,40 @@ func (p *ServicoApresentacaoDanfse) montarTributacaoMunicipal(nota models.NFSe) 
 	if dps.Prest != nil {
 		regEsp = dps.Prest.RegTrib.RegEspTrib
 	}
+	newAdjustmentSourcePresent := dps.Valores.VAjusteBC != nil || nota.InfNFSe.Valores.VCalcAjusteBCISSQN != nil
+	// vDR takes precedence over vCalcDR for compatibility with the current
+	// presentation path; the schema does not define precedence for conflicting inputs.
+	var totalDeducoes *float64
+	if newAdjustmentSourcePresent {
+		total := 0.0
+		hasAmount := false
+		if dps.Valores.VAjusteBC != nil && dps.Valores.VAjusteBC.VAjusteBCISSQN != nil {
+			total += *dps.Valores.VAjusteBC.VAjusteBCISSQN
+			hasAmount = true
+		}
+		if nota.InfNFSe.Valores.VCalcAjusteBCISSQN != nil {
+			total += *nota.InfNFSe.Valores.VCalcAjusteBCISSQN
+			hasAmount = true
+		}
+		if hasAmount {
+			totalDeducoes = &total
+		}
+	} else {
+		if dps.Valores.VDedRed.VDR != nil {
+			totalDeducoes = dps.Valores.VDedRed.VDR
+		} else {
+			totalDeducoes = nota.InfNFSe.Valores.VCalcDR
+		}
+		if totalDeducoes != nil && nota.InfNFSe.IBSCBS != nil && nota.InfNFSe.IBSCBS.Valores.VCalcReeRepRes != nil {
+			total := *totalDeducoes + *nota.InfNFSe.IBSCBS.Valores.VCalcReeRepRes
+			totalDeducoes = &total
+		} else if totalDeducoes == nil && nota.InfNFSe.IBSCBS != nil {
+			totalDeducoes = nota.InfNFSe.IBSCBS.Valores.VCalcReeRepRes
+		}
+	}
 	exibirOpcionais := nota.InfNFSe.Valores.TpBM > 0 ||
 		nota.InfNFSe.Valores.VCalcBM > 0 ||
-		dps.Valores.VDedRed.VDR > 0 ||
+		newAdjustmentSourcePresent || totalDeducoes != nil ||
 		dps.Valores.VDescCondIncond.VDescIncond > 0
 
 	retorno := presentation.DadosTributacaoMunicipal{
@@ -313,13 +421,16 @@ func (p *ServicoApresentacaoDanfse) montarTributacaoMunicipal(nota models.NFSe) 
 		NProcessoSusp:        presentation.TracoSeVazio(dadosTribMun.ExigSusp.NProcesso),
 		BeneficioMunicipal:   presentation.MapearTipoBeneficioMunicipal(nota.InfNFSe.Valores.TpBM),
 		CalculoBM:            presentation.FormatarValorMonetarioOuTraco(calculoBM),
-		TotalDeducoes:        presentation.FormatarValorMonetarioOuTraco(dps.Valores.VDedRed.VDR),
+		TotalDeducoes:        "-",
 		DescontoIncond:       presentation.FormatarValorMonetarioOuTraco(dps.Valores.VDescCondIncond.VDescIncond),
 		BCISSQN:              presentation.FormatarValorMonetarioOuTraco(nota.InfNFSe.Valores.VBC),
 		AliqAplic:            presentation.FormatarNumeroPercentualOuTraco(ptrFloat(nota.InfNFSe.Valores.PAliqAplic)),
 		RetISSQN:             presentation.MapearTipoRetencaoISSQN(dadosTribMun.TpRetISSQN),
 		ISSQNApurado:         presentation.FormatarValorMonetarioOuTraco(nota.InfNFSe.Valores.VISSQN),
 		Visivel:              true,
+	}
+	if totalDeducoes != nil {
+		retorno.TotalDeducoes = presentation.FormatarValorMonetario(*totalDeducoes)
 	}
 
 	if !exibirOpcionais {
@@ -351,7 +462,11 @@ func temDadosTributacaoMunicipal(nota models.NFSe, trib *models.TribMun, regEsp 
 		strings.TrimSpace(trib.ExigSusp.NProcesso) != "" ||
 		nota.InfNFSe.Valores.TpBM != 0 ||
 		calculoBM != 0 ||
-		nota.InfNFSe.DPS.InfDPS.Valores.VDedRed.VDR != 0 ||
+		nota.InfNFSe.DPS.InfDPS.Valores.VAjusteBC != nil ||
+		nota.InfNFSe.Valores.VCalcAjusteBCISSQN != nil ||
+		nota.InfNFSe.DPS.InfDPS.Valores.VDedRed.VDR != nil ||
+		nota.InfNFSe.Valores.VCalcDR != nil ||
+		(nota.InfNFSe.IBSCBS != nil && nota.InfNFSe.IBSCBS.Valores.VCalcReeRepRes != nil) ||
 		nota.InfNFSe.DPS.InfDPS.Valores.VDescCondIncond.VDescIncond != 0 ||
 		nota.InfNFSe.Valores.VBC != 0 ||
 		nota.InfNFSe.Valores.PAliqAplic != nil ||
@@ -420,15 +535,25 @@ func (p *ServicoApresentacaoDanfse) montarTributacaoIBSCBS(nota models.NFSe) pre
 		tributacaoIBSCBS = &models.IBSCBS{}
 	}
 
-	// DPS components (may be present even when NFSe IBSCBS is nil, but we only
-	// use them when NFSe IBSCBS is also present).
+	// Classification and operation indicator originate in the DPS and remain
+	// available even when the response IBSCBS group is absent.
 	cst := "-"
 	cClassTrib := "-"
 	cIndOp := "-"
-	if nota.InfNFSe.IBSCBS != nil && dps.IBSCBS != nil {
-		cst = presentation.TracoSeVazio(dps.IBSCBS.Valores.Trib.GIBSCBS.CST)
-		cClassTrib = presentation.TracoSeVazio(dps.IBSCBS.Valores.Trib.GIBSCBS.CClassTrib)
+	if dps.IBSCBS != nil {
 		cIndOp = presentation.TracoSeVazio(dps.IBSCBS.CIndOp)
+		direct := dps.IBSCBS.Valores.Trib.CST != nil || dps.IBSCBS.Valores.Trib.CClassTrib != nil
+		if direct {
+			if dps.IBSCBS.Valores.Trib.CST != nil {
+				cst = presentation.TracoSeVazio(*dps.IBSCBS.Valores.Trib.CST)
+			}
+			if dps.IBSCBS.Valores.Trib.CClassTrib != nil {
+				cClassTrib = presentation.TracoSeVazio(*dps.IBSCBS.Valores.Trib.CClassTrib)
+			}
+		} else {
+			cst = presentation.TracoSeVazio(dps.IBSCBS.Valores.Trib.GIBSCBS.CST)
+			cClassTrib = presentation.TracoSeVazio(dps.IBSCBS.Valores.Trib.GIBSCBS.CClassTrib)
+		}
 	}
 
 	localidade := presentation.TracoSeVazio(tributacaoIBSCBS.CLocalidadeIncid)

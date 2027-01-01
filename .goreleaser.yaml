@@ -1,0 +1,68 @@
+version: 2
+project_name: danfse
+
+before:
+  hooks:
+    - >-
+      sh -c '
+      set -eu;
+      goroot=$(go env GOROOT);
+      if [ -f "$goroot/lib/wasm/wasm_exec.js" ]; then
+        runtime="$goroot/lib/wasm/wasm_exec.js";
+      elif [ -f "$goroot/misc/wasm/wasm_exec.js" ]; then
+        runtime="$goroot/misc/wasm/wasm_exec.js";
+      else
+        echo "wasm_exec.js não encontrado em GOROOT ($goroot)" >&2;
+        exit 1;
+      fi;
+      mkdir -p .release-assets;
+      cp "$runtime" .release-assets/wasm_exec.js'
+
+builds:
+  - id: service
+    main: ./cmd/danfse
+    binary: danfse-service
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+
+  - id: wasm
+    main: ./cmd/danfse-wasm
+    binary: danfse
+    env:
+      - CGO_ENABLED=0
+    goos: [js]
+    goarch: [wasm]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+
+archives:
+  - id: service
+    ids: [service]
+    formats: [binary]
+    name_template: '{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+
+  - id: wasm
+    ids: [wasm]
+    formats: [tar.gz]
+    name_template: 'danfse_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files:
+      - src: .release-assets/wasm_exec.js
+        dst: wasm_exec.js
+
+checksum:
+  name_template: 'danfse_{{ .Version }}_checksums.txt'
+  algorithm: sha256
+
+release:
+  gitlab:
+    name: '{{ .Env.CI_PROJECT_ID }}'
+
+gitlab_urls:
+  api: '{{ .Env.CI_API_V4_URL }}'
+  download: '{{ .Env.CI_SERVER_URL }}'
+  use_package_registry: true
+  use_job_token: true

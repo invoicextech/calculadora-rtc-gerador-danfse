@@ -81,6 +81,9 @@ const (
 // layout fixo de página única. Derivado de valueSizePt × 1,2 de espaçamento entre linhas.
 const lineStepCM = (valueSizePt * 1.2) / cmPt
 
+// Tamanho em pontos usado para medir, alocar e desenhar informações complementares.
+const complementarySizePt = 7.0
+
 // Espaço para reticências entre o fim do texto e a borda da coluna (cm).
 const colGutterCM = 0.15
 
@@ -123,9 +126,9 @@ func limiteInferiorBlocoCM(visivelCanhoto bool) float64 {
 // Altura do bloco suprimido de parte (cm) — bloco compacto de uma linha.
 const suppressedPartyBlockHeightCM = 0.40
 
-// Passo de linha para o bloco de informações complementares: fonte de 6,5 pt × 1,2
+// Passo de linha para o bloco de informações complementares: fonte de 7 pt × 1,2
 // de espaçamento entre linhas, convertido para centímetros.
-const complementaryLineStepCM = (6.5 * 1.2) / cmPt
+const complementaryLineStepCM = (complementarySizePt * 1.2) / cmPt
 
 // --- Auxiliares de conversão ---
 
@@ -303,7 +306,9 @@ func calcularAlocacaoTexto(layout pageLayout, doc presentation.DocumentoDanfse, 
 	}
 	taxLineTop := limiteInferiorBlocoCM(doc.Canhoto.Visivel)
 	baseComplementaryContentTop := layout.complementaryTop + complementaryContentOffsetCM
-	availableComplementaryCM := taxLineTop - baseComplementaryContentTop - folgaInfoCM
+	// desenharMultiplasLinhas inicia os valores 0,30 cm abaixo do topo recebido.
+	lineContentTop := baseComplementaryContentTop + 0.30
+	availableComplementaryCM := taxLineTop - lineContentTop - folgaInfoCM
 	if availableComplementaryCM < 0 {
 		availableComplementaryCM = 0
 	}
@@ -328,7 +333,7 @@ func calcularAlocacaoTexto(layout pageLayout, doc presentation.DocumentoDanfse, 
 	}
 
 	shift := float64(descricaoLinhas-1) * lineStepCM
-	contentTop := baseComplementaryContentTop + shift
+	contentTop := lineContentTop + shift
 	linhasComplementares := contarLinhasInformacoesComplementares(contentTop, taxLineTop)
 	return textAllocation{
 		descriptionLines:   descricaoLinhas,

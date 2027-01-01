@@ -2,11 +2,8 @@ package utils_strings
 
 import (
 	"math"
-	"regexp"
 	"strings"
 )
-
-var reEntidadeXML = regexp.MustCompile(`^&(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);`)
 
 func SanitizarAmpersand(xmlBytes []byte) []byte {
 
@@ -18,12 +15,63 @@ func SanitizarAmpersand(xmlBytes []byte) []byte {
 	var b strings.Builder
 	b.Grow(len(s) + 16)
 
-	for i := 0; i < len(s); i++ {
-		if s[i] == '&' && !reEntidadeXML.MatchString(s[i:]) {
-			b.WriteString("&amp;")
+	for i := 0; i < len(s); {
+		// Literal XML regions are copied byte-for-byte; if unterminated, leave
+		// the remainder untouched so encoding/xml still reports malformed input.
+		open, close := "", ""
+		switch {
+		case strings.HasPrefix(s[i:], "<![CDATA["):
+			open, close = "<![CDATA[", "]]>"
+		case strings.HasPrefix(s[i:], "<!--"):
+			open, close = "<!--", "-->"
+		case strings.HasPrefix(s[i:], "<?"):
+			open, close = "<?", "?>"
+		}
+		if open != "" {
+			start := i
+			if end := strings.Index(s[i+len(open):], close); end >= 0 {
+				i += len(open) + end + len(close)
+			} else {
+				i = len(s)
+			}
+			b.WriteString(s[start:i])
 			continue
 		}
-		b.WriteByte(s[i])
+		if s[i] != '&' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+
+		entityEnd := -1
+		for _, entity := range []string{"&amp;", "&lt;", "&gt;", "&quot;", "&apos;"} {
+			if strings.HasPrefix(s[i:], entity) {
+				entityEnd = i + len(entity)
+				break
+			}
+		}
+		if entityEnd < 0 && i+2 < len(s) && s[i+1] == '#' {
+			j := i + 2
+			hexadecimal := j < len(s) && s[j] == 'x'
+			if hexadecimal {
+				j++
+			}
+			digits := 0
+			for j < len(s) && ((s[j] >= '0' && s[j] <= '9') || (hexadecimal && ((s[j] >= 'a' && s[j] <= 'f') || (s[j] >= 'A' && s[j] <= 'F')))) {
+				digits++
+				j++
+			}
+			if digits > 0 && j < len(s) && s[j] == ';' {
+				entityEnd = j + 1
+			}
+		}
+		if entityEnd >= 0 {
+			b.WriteString(s[i:entityEnd])
+			i = entityEnd
+		} else {
+			b.WriteString("&amp;")
+			i++
+		}
 	}
 
 	return []byte(b.String())

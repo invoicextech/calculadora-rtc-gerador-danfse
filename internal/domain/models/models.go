@@ -30,6 +30,7 @@ type InfNFSe struct {
 	XPaisIncid     string   `xml:"xPaisIncid"`
 	XTribNac       string   `xml:"xTribNac"`
 	XTribMun       string   `xml:"xTribMun"`
+	XOutInf        string   `xml:"xOutInf"`
 	XLocPrestacao  string   `xml:"xLocPrestacao"`
 	CPaisPrestacao string   `xml:"cPaisPrestacao"`
 	DPS            DPS      `xml:"DPS"`
@@ -52,6 +53,7 @@ type InfDPS struct {
 	XUFEmi  string     `xml:"xUFEmi"`
 	TpEmit  int        `xml:"tpEmit"`
 	TpAmb   int        `xml:"tpAmb"`
+	FinNFSe *int       `xml:"finNFSe"`
 	Prest   *Prestador `xml:"prest"`
 	Toma    *Tomador   `xml:"toma"`
 	Interm  *Interm    `xml:"interm"`
@@ -162,7 +164,16 @@ type EndExt struct {
 
 // --- SERVICO ---
 type Prestador struct {
-	RegTrib RegTrib `xml:"regTrib"`
+	CNPJ    string           `xml:"CNPJ"`
+	CPF     string           `xml:"CPF"`
+	NIF     string           `xml:"NIF"`
+	CNaoNIF *int             `xml:"cNaoNIF"`
+	IM      string           `xml:"IM"`
+	XNome   string           `xml:"xNome"`
+	Fone    string           `xml:"fone"`
+	Email   string           `xml:"email"`
+	End     *EnderecoTomador `xml:"end"`
+	RegTrib RegTrib          `xml:"regTrib"`
 }
 
 type RegTrib struct {
@@ -203,7 +214,6 @@ type InfoCompl struct {
 	IdDocTec string    `xml:"idDocTec"`
 	DocRef   string    `xml:"docRef"`
 	XPed     string    `xml:"xPed"`
-	XOutInf  string    `xml:"xOutInf"`
 	GItemPed []ItemPed `xml:"gItemPed"`
 }
 
@@ -220,21 +230,28 @@ type Subst struct {
 }
 
 type Valores struct {
-	VLiq       float64  `xml:"vLiq"`
-	VBC        float64  `xml:"vBC"`
-	VISSQN     float64  `xml:"vISSQN"`
-	PAliqAplic *float64 `xml:"pAliqAplic"`
-	VCalcBM    float64  `xml:"vCalcBM"`
-	TpBM       int      `xml:"tpBM"`
-	VCalcDR    float64  `xml:"vCalcDR"`
-	VTotalRet  float64  `xml:"vTotalRet"`
+	VLiq               float64  `xml:"vLiq"`
+	VBC                float64  `xml:"vBC"`
+	VISSQN             float64  `xml:"vISSQN"`
+	PAliqAplic         *float64 `xml:"pAliqAplic"`
+	VCalcBM            float64  `xml:"vCalcBM"`
+	TpBM               int      `xml:"tpBM"`
+	VCalcDR            *float64 `xml:"vCalcDR"`
+	VCalcAjusteBCISSQN *float64 `xml:"vCalcAjusteBCISSQN"`
+	VTotalRet          float64  `xml:"vTotalRet"`
 }
 
 type ValoresDPS struct {
 	VServPrest      VServPrest      `xml:"vServPrest"`
 	VDescCondIncond VDescCondIncond `xml:"vDescCondIncond"`
 	VDedRed         VDedRed         `xml:"vDedRed"`
+	VAjusteBC       *VAjusteBC      `xml:"vAjusteBC"`
 	Trib            Trib            `xml:"trib"`
+}
+
+type VAjusteBC struct {
+	PAjusteBCISSQN *float64 `xml:"pAjusteBCISSQN"`
+	VAjusteBCISSQN *float64 `xml:"vAjusteBCISSQN"`
 }
 
 type VServPrest struct {
@@ -247,8 +264,8 @@ type VDescCondIncond struct {
 }
 
 type VDedRed struct {
-	PDR float64 `xml:"pDR"`
-	VDR float64 `xml:"vDR"`
+	PDR float64  `xml:"pDR"`
+	VDR *float64 `xml:"vDR"`
 }
 
 type Trib struct {
@@ -291,8 +308,10 @@ type PisCofins struct {
 }
 
 type TotTrib struct {
-	VTotTrib VTotTrib `xml:"vTotTrib"`
-	PTotTrib PTotTrib `xml:"pTotTrib"`
+	VTotTrib   *VTotTrib `xml:"vTotTrib"`
+	PTotTrib   *PTotTrib `xml:"pTotTrib"`
+	IndTotTrib *int      `xml:"indTotTrib"`
+	PTotTribSN *float64  `xml:"pTotTribSN"`
 }
 
 type VTotTrib struct {
@@ -328,7 +347,9 @@ type ValoresIBSCBS struct {
 }
 
 type TribIBSCBS struct {
-	GIBSCBS GIBSCBS `xml:"gIBSCBS"`
+	GIBSCBS    GIBSCBS `xml:"gIBSCBS"`
+	CST        *string `xml:"CST"`
+	CClassTrib *string `xml:"cClassTrib"`
 }
 
 type GIBSCBS struct {
@@ -337,11 +358,13 @@ type GIBSCBS struct {
 }
 
 type ValoresIBSCBSResp struct {
-	VBC            float64    `xml:"vBC"`
-	VCalcReeRepRes float64    `xml:"vCalcReeRepRes"`
-	UF             AliqIBSUF  `xml:"uf"`
-	Mun            AliqIBSMun `xml:"mun"`
-	Fed            AliqCBS    `xml:"fed"`
+	VBC                     float64    `xml:"vBC"`
+	VCalcReeRepRes          *float64   `xml:"vCalcReeRepRes"`
+	VCalcAjusteBCIBSCBS     *float64   `xml:"vCalcAjusteBCIBSCBS"`
+	VCalcAjusteBCLocImoveis *float64   `xml:"vCalcAjusteBCLocImoveis"`
+	UF                      AliqIBSUF  `xml:"uf"`
+	Mun                     AliqIBSMun `xml:"mun"`
+	Fed                     AliqCBS    `xml:"fed"`
 }
 
 type AliqIBSUF struct {

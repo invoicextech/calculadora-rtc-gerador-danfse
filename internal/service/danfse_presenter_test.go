@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/xml"
 	"strings"
 	"testing"
 
@@ -100,7 +101,10 @@ func TestApresentadorDanfse_DestinatarioDiferente(t *testing.T) {
 				InfDPS: models.InfDPS{
 					Toma: &models.Tomador{CNPJ: "11111111000111", XNome: "Tomador"},
 					IBSCBS: &models.IBSCBSDPS{
-						Dest: &models.Destinatario{CNPJ: "22222222000222", XNome: "Destinatário"},
+						Dest: &models.Destinatario{CNPJ: "22222222000222", XNome: "Destinatário", End: &models.EnderecoTomador{
+							XLgr: "INVALIDENSTRASSE", Nro: "10", XBairro: "Mitte",
+							EndExt: &models.EndExt{CPais: "DE", CEndPost: "10115", XCidade: "Berlin"},
+						}},
 					},
 				},
 			},
@@ -110,6 +114,30 @@ func TestApresentadorDanfse_DestinatarioDiferente(t *testing.T) {
 
 	if !documento.Partes.Destinatario.Visivel {
 		t.Fatal("destinatário deveria estar visível quando diferente do tomador")
+	}
+	dest := nota.InfNFSe.DPS.InfDPS.IBSCBS.Dest
+	if documento.Partes.Destinatario.CNPJCPFNIF != "22.222.222/0002-22" {
+		t.Fatalf("destinatário CNPJ: %q", documento.Partes.Destinatario.CNPJCPFNIF)
+	}
+	if documento.Partes.Destinatario.MunicipioUF != "Berlin" || documento.Partes.Destinatario.CodigoIBGECEP != "10115 (ext)" || documento.Partes.Destinatario.Endereco != "INVALIDENSTRASSE, 10, Mitte" {
+		t.Fatalf("destinatário externo: municipio=%q postal=%q endereco=%q", documento.Partes.Destinatario.MunicipioUF, documento.Partes.Destinatario.CodigoIBGECEP, documento.Partes.Destinatario.Endereco)
+	}
+	dest.CNPJ = ""
+	for _, nif := range []string{"DE123456789", "DE123456789ABC"} {
+		dest.NIF = nif
+		parte := p.Apresentar(nota).Partes.Destinatario
+		if parte.CNPJCPFNIF != nif {
+			t.Fatalf("destinatário NIF: esperado %q, obtido %q", nif, parte.CNPJCPFNIF)
+		}
+	}
+	dest.End.EndNac = &models.EndNac{XMun: "Nacional", UF: "SP", CMun: "1234567", CEP: "12345678"}
+	parteNacional := p.Apresentar(nota).Partes.Destinatario
+	if parteNacional.MunicipioUF != "Nacional / SP" || parteNacional.CodigoIBGECEP != "1234567 / 12.345-678" {
+		t.Fatalf("endNac deve prevalecer sem mescla: %+v", parteNacional)
+	}
+	dest.NIF = ""
+	if got := p.Apresentar(nota).Partes.Destinatario.CNPJCPFNIF; got != "-" {
+		t.Fatalf("identificação ausente do destinatário: %q", got)
 	}
 }
 
@@ -224,33 +252,36 @@ func TestApresentadorDanfse_LabelsFallbacks(t *testing.T) {
 
 func TestApresentadorDanfse_DadosCabecalho(t *testing.T) {
 	p := NovoServicoApresentacaoDanfse()
-	nota := models.NFSe{
-		MarcaDagua: "TESTE",
-		InfNFSe: models.InfNFSe{
-			AmbGer: "1",
-			DPS: models.DPS{
-				InfDPS: models.InfDPS{
-					TpAmb: 1,
-				},
+	tests := []struct {
+		ambGer  string
+		tpAmb   int
+		gerador string
+		tipo    string
+	}{
+		{"1", 1, "Prefeitura", "Produção"},
+		{"1", 2, "Prefeitura", "Homologação"},
+		{"2", 1, "Sistema Nacional da NFS-e", "Produção"},
+		{"2", 2, "Sistema Nacional da NFS-e", "Homologação"},
+	}
+	for _, tc := range tests {
+		nota := models.NFSe{
+			MarcaDagua: "TESTE",
+			InfNFSe: models.InfNFSe{
+				AmbGer: tc.ambGer,
+				DPS:    models.DPS{InfDPS: models.InfDPS{TpAmb: tc.tpAmb}},
+				Emit:   models.Emitente{EnderNac: models.Endereco{XMun: "São Paulo", UF: "SP"}},
 			},
-			Emit: models.Emitente{
-				EnderNac: models.Endereco{XMun: "São Paulo", UF: "SP"},
-			},
-		},
-	}
-	documento := p.Apresentar(nota)
-
-	if documento.Cabecalho.Municipio != "São Paulo" {
-		t.Fatalf("header municipio: esperado %q, obteve %q", "São Paulo", documento.Cabecalho.Municipio)
-	}
-	if documento.Cabecalho.UF != "SP" {
-		t.Fatalf("header uf: esperado %q, obteve %q", "SP", documento.Cabecalho.UF)
-	}
-	if documento.Cabecalho.AmbienteGerador != "Ambiente de Produção" {
-		t.Fatalf("header ambienteGerador: esperado %q, obteve %q", "Ambiente de Produção", documento.Cabecalho.AmbienteGerador)
-	}
-	if documento.Cabecalho.TipoAmbiente != "Produção" {
-		t.Fatalf("header tipoAmbiente: esperado %q, obteve %q", "Produção", documento.Cabecalho.TipoAmbiente)
+		}
+		documento := p.Apresentar(nota)
+		if documento.Cabecalho.Municipio != "São Paulo" || documento.Cabecalho.UF != "SP" {
+			t.Errorf("ambGer=%s tpAmb=%d: município/UF = %q/%q, want São Paulo/SP", tc.ambGer, tc.tpAmb, documento.Cabecalho.Municipio, documento.Cabecalho.UF)
+		}
+		if documento.Cabecalho.AmbienteGerador != tc.gerador {
+			t.Errorf("ambGer=%s tpAmb=%d: ambiente gerador = %q, want %q", tc.ambGer, tc.tpAmb, documento.Cabecalho.AmbienteGerador, tc.gerador)
+		}
+		if documento.Cabecalho.TipoAmbiente != tc.tipo {
+			t.Errorf("ambGer=%s tpAmb=%d: tipo ambiente = %q, want %q", tc.ambGer, tc.tpAmb, documento.Cabecalho.TipoAmbiente, tc.tipo)
+		}
 	}
 }
 
@@ -394,6 +425,10 @@ func TestApresentadorDanfse_EmitenteParte(t *testing.T) {
 				},
 				Email: "teste@empresa.com",
 			},
+			DPS: models.DPS{InfDPS: models.InfDPS{
+				TpEmit: 1,
+				Prest:  &models.Prestador{CNPJ: "12345678000195", RegTrib: models.RegTrib{OpSimpNac: 1}},
+			}},
 		},
 	}
 	documento := p.Apresentar(nota)
@@ -409,6 +444,91 @@ func TestApresentadorDanfse_EmitenteParte(t *testing.T) {
 	}
 	if documento.Partes.Emitente.MunicipioUF != "São Paulo / SP" {
 		t.Fatalf("emitente municipioUF: esperado %q, obteve %q", "São Paulo / SP", documento.Partes.Emitente.MunicipioUF)
+	}
+	prest := nota.InfNFSe.DPS.InfDPS.Prest
+	if documento.Partes.Emitente.RegimeApuracaoSN != "-" || documento.Partes.Emitente.InscricaoMunicipal != "123456" {
+		t.Fatal("regime deve vir do prest e dados opcionais omitidos devem ser complementados pelo emit em tpEmit=1")
+	}
+	if documento.Partes.Emitente.CodigoIBGECEP != "3550308 / 01.001-000" || documento.Partes.Emitente.Endereco != "Rua Teste, 123, Centro" {
+		t.Fatalf("endereço de emit deve complementar o prest em tpEmit=1: %+v", documento.Partes.Emitente)
+	}
+	prest.CNPJ, nota.InfNFSe.Emit.CNPJ, prest.XNome, prest.End = " 12ABC34501DE35 ", "12ABC34501DE35", "", nil
+	complementado := p.Apresentar(nota).Partes.Emitente
+	if complementado.CNPJCPFNIF != "12.ABC.345/01DE-35" || complementado.Nome != "Empresa Teste" || complementado.Endereco != "Rua Teste, 123, Centro" {
+		t.Fatalf("CNPJ equivalente após TrimSpace deve permitir complemento sem alterar origem: %+v", complementado)
+	}
+	prest.CNPJ, nota.InfNFSe.Emit.CNPJ, prest.XNome = "12345678000195", "12345678000195", ""
+	// Identidade conflitante: prest permanece autoritativo e não é completado
+	// com nome/endereço/contato de outra pessoa representada por emit.
+	prest.CNPJ, prest.XNome, prest.IM, prest.Fone, prest.Email = "99999999000199", "Nome do Prestador", "IM-PREST", "11900000000", "prest@example.test"
+	conflito := p.Apresentar(nota).Partes.Emitente
+	if conflito.CNPJCPFNIF != "99.999.999/0001-99" || conflito.Nome != "Nome do Prestador" || conflito.InscricaoMunicipal != "IM-PREST" || conflito.Email != "prest@example.test" || conflito.Endereco != "-" {
+		t.Fatalf("prest deve prevalecer no conflito de identidade: %+v", conflito)
+	}
+	prest.CNPJ, prest.XNome, prest.IM, prest.Fone, prest.Email = "", "", "", "", ""
+	one := 1
+	prest.CNaoNIF = &one
+	if got := p.Apresentar(nota).Partes.Emitente.CNPJCPFNIF; got != "-" {
+		t.Fatalf("cNaoNIF não deve fabricar identificação a partir de emit: %q", got)
+	}
+	var prestComNaoNIFZero models.Prestador
+	if err := xml.Unmarshal([]byte(`<prest><cNaoNIF>0</cNaoNIF></prest>`), &prestComNaoNIFZero); err != nil {
+		t.Fatal(err)
+	}
+	if prestComNaoNIFZero.CNaoNIF == nil || *prestComNaoNIFZero.CNaoNIF != 0 {
+		t.Fatal("cNaoNIF=0 explícito perdeu presença no decoder")
+	}
+	prest.CNaoNIF = prestComNaoNIFZero.CNaoNIF
+	if got := p.Apresentar(nota).Partes.Emitente.CNPJCPFNIF; got != "-" {
+		t.Fatalf("cNaoNIF=0 explícito não deve copiar CNPJ do emit: %q", got)
+	}
+	prest.CNaoNIF = nil
+	nota.InfNFSe.Emit.CNPJ, nota.InfNFSe.Emit.CPF, nota.InfNFSe.Emit.NIF = "", "", ""
+	for _, nif := range []string{"DE123456789", "DE123456789ABC"} {
+		prest.NIF = nif
+		if got := p.Apresentar(nota).Partes.Emitente.CNPJCPFNIF; got != nif {
+			t.Fatalf("emitente NIF deve permanecer sem máscara: esperado %q, obtido %q", nif, got)
+		}
+	}
+	prest.NIF, prest.CNPJ = "", "12ABC34501DE35"
+	if got := p.Apresentar(nota).Partes.Emitente.CNPJCPFNIF; got != "12.ABC.345/01DE-35" {
+		t.Fatalf("emitente CNPJ alfanumérico: %q", got)
+	}
+	prest.CNPJ, prest.XNome = "22222222000222", "Prestador Nacional"
+	prest.End = &models.EnderecoTomador{XLgr: "Rua Prestador", Nro: "9", EndNac: &models.EndNac{XMun: "São Paulo", UF: "SP", CMun: "3550308", CEP: "01001000"}}
+	nota.InfNFSe.Emit.CNPJ, nota.InfNFSe.Emit.XNome = "44444444000444", "Tomador Emissor"
+	nota.InfNFSe.DPS.InfDPS.Toma = &models.Tomador{CNPJ: "44444444000444", XNome: "Tomador Emissor"}
+	nota.InfNFSe.DPS.InfDPS.TpEmit = 2
+	documentoTpTomador := p.Apresentar(nota)
+	partePrest := documentoTpTomador.Partes.Emitente
+	if documentoTpTomador.Acesso.TipoEmitente != "Tomador" || documentoTpTomador.Partes.Tomador.CNPJCPFNIF != "44.444.444/0004-44" {
+		t.Fatalf("tpEmit=2 deve identificar tomador-emissor sem substituir prestador: acesso=%q tomador=%q", documentoTpTomador.Acesso.TipoEmitente, documentoTpTomador.Partes.Tomador.CNPJCPFNIF)
+	}
+	if partePrest.CNPJCPFNIF != "22.222.222/0002-22" || partePrest.Nome != "Prestador Nacional" || partePrest.Endereco != "Rua Prestador, 9" {
+		t.Fatalf("tpEmit=2 deve apresentar prestador nacional: %+v", partePrest)
+	}
+	if partePrest.Email != "-" || partePrest.Telefone != "-" || partePrest.InscricaoMunicipal != "-" {
+		t.Fatalf("tpEmit=2 não pode completar contato com emit: %+v", partePrest)
+	}
+	endNacionalPrest := prest.End
+	prest.End = nil
+	if got := p.Apresentar(nota).Partes.Emitente.Endereco; got != "-" {
+		t.Fatalf("endereço prestador ausente não deve usar emit em tpEmit=2: %q", got)
+	}
+	prest.End = endNacionalPrest
+	prest.CNPJ, prest.NIF, prest.XNome, prest.Fone, prest.Email, prest.IM = "", "998877665", "Austin Provider", "5125550100", "provider@example.test", "TX-IM"
+	prest.End = &models.EnderecoTomador{EndExt: &models.EndExt{CPais: "US", XCidade: "Austin", CEndPost: "73301"}}
+	partePrest = p.Apresentar(nota).Partes.Emitente
+	if partePrest.CNPJCPFNIF != "998877665" || partePrest.Nome != "Austin Provider" || partePrest.MunicipioUF != "Austin" || partePrest.CodigoIBGECEP != "73301 (ext)" || partePrest.Email != "provider@example.test" || partePrest.Telefone != "(51) 2555-0100" || partePrest.InscricaoMunicipal != "TX-IM" {
+		t.Fatalf("tpEmit=2 deve apresentar prestador externo: %+v", partePrest)
+	}
+	prest.NIF, prest.CNPJ, prest.XNome = "", "33333333000333", "Prestador Independente"
+	nota.InfNFSe.DPS.InfDPS.TpEmit = 3
+	nota.InfNFSe.DPS.InfDPS.Interm = &models.Interm{CNPJ: "44444444000444", XNome: "Intermediário informado por emit"}
+	nota.InfNFSe.Emit.CNPJ, nota.InfNFSe.Emit.XNome = "44444444000444", "Intermediário informado por emit"
+	partePrest = p.Apresentar(nota).Partes.Emitente
+	if partePrest.CNPJCPFNIF != "33.333.333/0003-33" || partePrest.Nome != "Prestador Independente" {
+		t.Fatalf("tpEmit=3 não deve copiar emit intermediário: %+v", partePrest)
 	}
 }
 
@@ -451,6 +571,34 @@ func TestApresentadorDanfse_TomadorParte(t *testing.T) {
 	if documento.Partes.Tomador.MunicipioUF != "Rio de Janeiro / RJ" {
 		t.Fatalf("tomador municipioUF: esperado %q, obteve %q", "Rio de Janeiro / RJ", documento.Partes.Tomador.MunicipioUF)
 	}
+	end := nota.InfNFSe.DPS.InfDPS.Toma.End
+	end.EndNac = nil
+	end.EndExt = &models.EndExt{CPais: "DE", CEndPost: "10115", XCidade: "Berlin"}
+	for _, nif := range []string{"DE123456789", "DE123456789ABC"} {
+		nota.InfNFSe.DPS.InfDPS.Toma.CPF = ""
+		nota.InfNFSe.DPS.InfDPS.Toma.NIF = nif
+		parte := p.Apresentar(nota).Partes.Tomador
+		if parte.CNPJCPFNIF != nif {
+			t.Fatalf("tomador NIF: esperado %q, obtido %q", nif, parte.CNPJCPFNIF)
+		}
+		if parte.MunicipioUF != "Berlin" || parte.CodigoIBGECEP != "10115 (ext)" || parte.Endereco != "Av. Tomador, 456, Jardim" {
+			t.Fatalf("tomador externo: municipio=%q postal=%q endereco=%q", parte.MunicipioUF, parte.CodigoIBGECEP, parte.Endereco)
+		}
+	}
+	end.EndExt.CEndPost = "12345678"
+	if got := p.Apresentar(nota).Partes.Tomador.CodigoIBGECEP; got != "12345678 (ext)" {
+		t.Fatalf("postal externo não deve receber máscara CEP: %q", got)
+	}
+	nota.InfNFSe.DPS.InfDPS.Toma.NIF = ""
+	nota.InfNFSe.DPS.InfDPS.Toma.CNaoNIF = 2
+	if got := p.Apresentar(nota).Partes.Tomador.CNPJCPFNIF; got != "-" {
+		t.Fatalf("cNaoNIF não deve fabricar identificação: %q", got)
+	}
+	end.EndNac = &models.EndNac{XMun: "Nacional", UF: "SP", CMun: "1234567", CEP: "12345678"}
+	parteNacional := p.Apresentar(nota).Partes.Tomador
+	if parteNacional.MunicipioUF != "Nacional / SP" || parteNacional.CodigoIBGECEP != "1234567 / 12.345-678" {
+		t.Fatalf("endNac deve prevalecer sem mescla: %+v", parteNacional)
+	}
 }
 
 func TestApresentadorDanfse_IntermediarioParte(t *testing.T) {
@@ -488,6 +636,24 @@ func TestApresentadorDanfse_IntermediarioParte(t *testing.T) {
 	}
 	if documento.Partes.Intermediario.CNPJCPFNIF != "98.765.432/0001-99" {
 		t.Fatalf("intermediario CNPJ formatado: esperado %q, obteve %q", "98.765.432/0001-99", documento.Partes.Intermediario.CNPJCPFNIF)
+	}
+	inter := nota.InfNFSe.DPS.InfDPS.Interm
+	inter.CNPJ = ""
+	inter.End.EndNac = nil
+	inter.End.EndExt = &models.EndExt{CPais: "DE", CEndPost: "10115", XCidade: "Berlin"}
+	for _, nif := range []string{"DE123456789", "DE123456789ABC"} {
+		inter.NIF = nif
+		parte := p.Apresentar(nota).Partes.Intermediario
+		if parte.CNPJCPFNIF != nif {
+			t.Fatalf("intermediário NIF: esperado %q, obtido %q", nif, parte.CNPJCPFNIF)
+		}
+		if parte.MunicipioUF != "Berlin" || parte.CodigoIBGECEP != "10115 (ext)" || parte.Endereco != "Rua Inter, 789, Centro" {
+			t.Fatalf("intermediário externo: municipio=%q postal=%q endereco=%q", parte.MunicipioUF, parte.CodigoIBGECEP, parte.Endereco)
+		}
+	}
+	inter.End.EndNac = &models.Endereco{XMun: "Belo Horizonte", UF: "MG", CMun: "3106200", CEP: "30000000"}
+	if got := p.Apresentar(nota).Partes.Intermediario.MunicipioUF; got != "Belo Horizonte / MG" {
+		t.Fatalf("endNac do intermediário deve prevalecer: %q", got)
 	}
 }
 
@@ -652,15 +818,15 @@ func TestApresentadorDanfse_IBSCBS(t *testing.T) {
 				},
 			},
 			check: func(t *testing.T, documento presentation.DocumentoDanfse) {
-				// Deve retornar Visivel true com placeholders; DPS não deve vazar quando NFSe.IBSCBS é nil
+				// A classificação e cIndOp pertencem à DPS, mesmo sem resposta IBSCBS.
 				if !documento.Tributacoes.IBSCBS.Visivel {
 					t.Fatal("IBS/CBS deveria estar visível mesmo quando NFSe IBSCBS é nil")
 				}
-				if documento.Tributacoes.IBSCBS.CSTcClassTrib != "-" {
-					t.Fatalf("CSTcClassTrib: esperado %q, obteve %q", "-", documento.Tributacoes.IBSCBS.CSTcClassTrib)
+				if documento.Tributacoes.IBSCBS.CSTcClassTrib != "01 / 001" {
+					t.Fatalf("CSTcClassTrib: esperado %q, obteve %q", "01 / 001", documento.Tributacoes.IBSCBS.CSTcClassTrib)
 				}
-				if documento.Tributacoes.IBSCBS.IndOpCodIBGELocalidadeUF != "-" {
-					t.Fatalf("IndOpCodIBGELocalidadeUF: esperado %q, obteve %q", "-", documento.Tributacoes.IBSCBS.IndOpCodIBGELocalidadeUF)
+				if documento.Tributacoes.IBSCBS.IndOpCodIBGELocalidadeUF != "1 / - / - / -" {
+					t.Fatalf("IndOpCodIBGELocalidadeUF: esperado %q, obteve %q", "1 / - / - / -", documento.Tributacoes.IBSCBS.IndOpCodIBGELocalidadeUF)
 				}
 				if documento.Tributacoes.IBSCBS.RedAliqIBSRedAliqCBS != "-" {
 					t.Fatalf("RedAliqIBSRedAliqCBS: esperado %q, obteve %q", "-", documento.Tributacoes.IBSCBS.RedAliqIBSRedAliqCBS)
@@ -753,6 +919,29 @@ func TestApresentadorDanfse_IBSCBS(t *testing.T) {
 			tc.check(t, documento)
 		})
 	}
+	// NT009 direct classification is independent of the response group. If either
+	// direct value is present, do not mix it with the legacy GIBSCBS path.
+	var notaNova models.NFSe
+	if err := xml.Unmarshal([]byte(`<NFSe><infNFSe><DPS><infDPS><IBSCBS><cIndOp>020101</cIndOp><valores><trib><CST>000</CST><cClassTrib>000001</cClassTrib></trib></valores></IBSCBS></infDPS></DPS></infNFSe></NFSe>`), &notaNova); err != nil {
+		t.Fatal(err)
+	}
+	docNova := NovoServicoApresentacaoDanfse().Apresentar(notaNova)
+	if docNova.Tributacoes.IBSCBS.CSTcClassTrib != "000 / 000001" || docNova.Tributacoes.IBSCBS.IndOpCodIBGELocalidadeUF != "020101 / - / - / -" {
+		t.Fatalf("classificação NT009 sem resposta: obtido CST=%q, indicador=%q", docNova.Tributacoes.IBSCBS.CSTcClassTrib, docNova.Tributacoes.IBSCBS.IndOpCodIBGELocalidadeUF)
+	}
+	// Legacy values coexist, but the complete direct pair remains authoritative.
+	notaNova.InfNFSe.DPS.InfDPS.IBSCBS.Valores.Trib.GIBSCBS = models.GIBSCBS{CST: "01", CClassTrib: "001"}
+	docNova = NovoServicoApresentacaoDanfse().Apresentar(notaNova)
+	if docNova.Tributacoes.IBSCBS.CSTcClassTrib != "000 / 000001" {
+		t.Fatalf("par direto deve prevalecer inteiro sobre legado: %q", docNova.Tributacoes.IBSCBS.CSTcClassTrib)
+	}
+	partialClass := "000"
+	notaNova.InfNFSe.DPS.InfDPS.IBSCBS.Valores.Trib.CST = &partialClass
+	notaNova.InfNFSe.DPS.InfDPS.IBSCBS.Valores.Trib.CClassTrib = nil
+	docNova = NovoServicoApresentacaoDanfse().Apresentar(notaNova)
+	if docNova.Tributacoes.IBSCBS.CSTcClassTrib != "000 / -" {
+		t.Fatalf("classificação direta parcial não deve mesclar legado: %q", docNova.Tributacoes.IBSCBS.CSTcClassTrib)
+	}
 }
 
 func TestApresentadorDanfse_TipoDocumentoDanfse(t *testing.T) {
@@ -766,6 +955,7 @@ func TestApresentadorDanfse_TipoDocumentoDanfse(t *testing.T) {
 
 func TestApresentadorDanfse_CamposMonetariosZero(t *testing.T) {
 	p := NovoServicoApresentacaoDanfse()
+	zeroDeducao := 0.0
 	// Set TpBM > 0 para habilitar exibirOpcionais para que o bloco de substituição não
 	// substitua valores formatados por "-".
 	tpBM := 1
@@ -791,7 +981,7 @@ func TestApresentadorDanfse_CamposMonetariosZero(t *testing.T) {
 							},
 						},
 						VServPrest: models.VServPrest{VServ: 0},
-						VDedRed:    models.VDedRed{VDR: 0},
+						VDedRed:    models.VDedRed{VDR: &zeroDeducao},
 						VDescCondIncond: models.VDescCondIncond{
 							VDescIncond: 0,
 							VDescCond:   0,
@@ -807,8 +997,8 @@ func TestApresentadorDanfse_CamposMonetariosZero(t *testing.T) {
 	if documento.Tributacoes.Municipal.CalculoBM != "-" {
 		t.Fatalf("municipal CalculoBM zero: esperado %q, obteve %q", "-", documento.Tributacoes.Municipal.CalculoBM)
 	}
-	if documento.Tributacoes.Municipal.TotalDeducoes != "-" {
-		t.Fatalf("municipal TotalDeducoes zero: esperado %q, obteve %q", "-", documento.Tributacoes.Municipal.TotalDeducoes)
+	if documento.Tributacoes.Municipal.TotalDeducoes != "R$ 0,00" {
+		t.Fatalf("municipal TotalDeducoes zero presente: esperado %q, obteve %q", "R$ 0,00", documento.Tributacoes.Municipal.TotalDeducoes)
 	}
 	if documento.Tributacoes.Municipal.DescontoIncond != "-" {
 		t.Fatalf("municipal DescontoIncond zero: esperado %q, obteve %q", "-", documento.Tributacoes.Municipal.DescontoIncond)
@@ -876,6 +1066,7 @@ func TestApresentadorDanfse_CamposPercentualZero(t *testing.T) {
 
 func TestApresentadorDanfse_CamposMonetariosNaoZero(t *testing.T) {
 	p := NovoServicoApresentacaoDanfse()
+	deducao := 100.0
 	nota := models.NFSe{
 		InfNFSe: models.InfNFSe{
 			IBSCBS: &models.IBSCBS{},
@@ -898,7 +1089,7 @@ func TestApresentadorDanfse_CamposMonetariosNaoZero(t *testing.T) {
 							},
 						},
 						VServPrest: models.VServPrest{VServ: 1500.50},
-						VDedRed:    models.VDedRed{VDR: 100.00},
+						VDedRed:    models.VDedRed{VDR: &deducao},
 						VDescCondIncond: models.VDescCondIncond{
 							VDescIncond: 50.00,
 							VDescCond:   25.00,
@@ -947,6 +1138,124 @@ func TestApresentadorDanfse_CamposMonetariosNaoZero(t *testing.T) {
 	if documento.Totais.ValorLiquidoIBSCBS != "-" {
 		t.Fatalf("totals ValorLiquidoIBSCBS IBSCBS vazio: esperado %q, obteve %q", "-", documento.Totais.ValorLiquidoIBSCBS)
 	}
+
+	for _, tc := range []struct {
+		name                    string
+		vdr, calc, rep          float64
+		hasVDR, hasCalc, hasRep bool
+		want                    string
+	}{
+		{"calc100", 0, 100, 0, false, true, false, "R$ 100,00"},
+		{"vdr100", 100, 0, 0, true, false, false, "R$ 100,00"},
+		{"vdr supera calc", 100, 120, 0, true, true, false, "R$ 100,00"},
+		{"vdr zero selecionado", 0, 120, 0, true, true, false, "R$ 0,00"},
+		{"calc mais repasse", 0, 100, 20, false, true, true, "R$ 120,00"},
+		{"repasse isolado", 0, 0, 20, false, false, true, "R$ 20,00"},
+		{"calc zero presente", 0, 0, 0, false, true, false, "R$ 0,00"},
+		{"ausentes apesar de pDR", 0, 0, 0, false, false, false, "-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var vdr, calc, rep *float64
+			if tc.hasVDR {
+				vdr = &tc.vdr
+			}
+			if tc.hasCalc {
+				calc = &tc.calc
+			}
+			if tc.hasRep {
+				rep = &tc.rep
+			}
+			nota.InfNFSe.DPS.InfDPS.Valores.VDedRed = models.VDedRed{PDR: 10, VDR: vdr}
+			nota.InfNFSe.Valores.VCalcDR = calc
+			nota.InfNFSe.IBSCBS = &models.IBSCBS{Valores: models.ValoresIBSCBSResp{VCalcReeRepRes: rep}}
+			got := p.Apresentar(nota).Tributacoes.Municipal.TotalDeducoes
+			if got != tc.want {
+				t.Fatalf("total deducoes: esperado %q, obtido %q", tc.want, got)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name                                      string
+		group, calc, legacy                       float64
+		hasGroup, hasCalc, hasLegacy, percentOnly bool
+		want                                      string
+	}{
+		{"calculated1900", 0, 1900, 0, false, true, false, false, "R$ 1.900,00"},
+		{"direct100plusCalculated200", 100, 200, 0, true, true, false, false, "R$ 300,00"},
+		{"percentOnlyDoesNotFallback", 0, 0, 500, true, false, true, true, "-"},
+		{"explicitZeroBeatsLegacyPositive", 0, 0, 500, true, false, true, false, "R$ 0,00"},
+		{"calculatedZeroBeatsLegacyDirectPositive", 0, 0, 500, false, true, true, false, "R$ 0,00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			groupValue, calcValue, legacy := tc.group, tc.calc, tc.legacy
+			var group *models.VAjusteBC
+			if tc.hasGroup {
+				group = &models.VAjusteBC{}
+				if tc.percentOnly {
+					percent := 10.0
+					group.PAjusteBCISSQN = &percent
+				} else {
+					group.VAjusteBCISSQN = &groupValue
+				}
+			}
+			var calcPtr, legacyPtr *float64
+			if tc.hasCalc {
+				calcPtr = &calcValue
+			}
+			if tc.hasLegacy {
+				legacyPtr = &legacy
+			}
+			nota.InfNFSe.DPS.InfDPS.Valores.VAjusteBC = group
+			nota.InfNFSe.Valores.VCalcAjusteBCISSQN = calcPtr
+			nota.InfNFSe.DPS.InfDPS.Valores.VDedRed.VDR = legacyPtr
+			nota.InfNFSe.Valores.VCalcDR = nil
+			if got := p.Apresentar(nota).Tributacoes.Municipal.TotalDeducoes; got != tc.want {
+				t.Fatalf("total deducoes NT009: esperado %q, obtido %q", tc.want, got)
+			}
+		})
+	}
+	zero := 0.0
+	visibilidadeZero := models.NFSe{
+		InfNFSe: models.InfNFSe{
+			DPS: models.DPS{InfDPS: models.InfDPS{
+				Valores: models.ValoresDPS{VDedRed: models.VDedRed{PDR: 10, VDR: &zero}},
+			}},
+		},
+	}
+	if got := p.Apresentar(visibilidadeZero).Tributacoes.Municipal.Visivel; !got {
+		t.Fatal("vDR zero presente deve manter tributação municipal visível")
+	}
+	visibilidadeZero.InfNFSe.DPS.InfDPS.Valores.VDedRed = models.VDedRed{PDR: 10}
+	if got := p.Apresentar(visibilidadeZero).Tributacoes.Municipal.Visivel; got {
+		t.Fatal("pDR sem fonte monetária não deve manter tributação municipal visível")
+	}
+	var decodificada models.Valores
+	if err := xml.Unmarshal([]byte(`<valores><vCalcDR>0</vCalcDR><vCalcAjusteBCISSQN>0</vCalcAjusteBCISSQN></valores>`), &decodificada); err != nil {
+		t.Fatal(err)
+	}
+	if decodificada.VCalcDR == nil || *decodificada.VCalcDR != 0 || decodificada.VCalcAjusteBCISSQN == nil || *decodificada.VCalcAjusteBCISSQN != 0 {
+		t.Fatal("campo calculado zero perdeu presença no decoder")
+	}
+	var ajusteDPS models.ValoresDPS
+	if err := xml.Unmarshal([]byte(`<valores><vAjusteBC><pAjusteBCISSQN>0</pAjusteBCISSQN></vAjusteBC></valores>`), &ajusteDPS); err != nil {
+		t.Fatal(err)
+	}
+	if ajusteDPS.VAjusteBC == nil || ajusteDPS.VAjusteBC.PAjusteBCISSQN == nil || *ajusteDPS.VAjusteBC.PAjusteBCISSQN != 0 {
+		t.Fatal("pAjusteBCISSQN zero perdeu presença no decoder")
+	}
+	if err := xml.Unmarshal([]byte(`<valores><vAjusteBC><vAjusteBCISSQN>0</vAjusteBCISSQN></vAjusteBC></valores>`), &ajusteDPS); err != nil {
+		t.Fatal(err)
+	}
+	if ajusteDPS.VAjusteBC == nil || ajusteDPS.VAjusteBC.VAjusteBCISSQN == nil || *ajusteDPS.VAjusteBC.VAjusteBCISSQN != 0 {
+		t.Fatal("vAjusteBCISSQN zero perdeu presença no decoder")
+	}
+	var ajusteResp models.ValoresIBSCBSResp
+	if err := xml.Unmarshal([]byte(`<valores><vCalcAjusteBCIBSCBS>0</vCalcAjusteBCIBSCBS><vCalcAjusteBCLocImoveis>0</vCalcAjusteBCLocImoveis></valores>`), &ajusteResp); err != nil {
+		t.Fatal(err)
+	}
+	if ajusteResp.VCalcAjusteBCIBSCBS == nil || ajusteResp.VCalcAjusteBCLocImoveis == nil {
+		t.Fatal("ajustes calculados IBS/CBS perderam presença no decoder")
+	}
 }
 
 func TestApresentadorDanfse_EmitenteCamposOpcionaisVazios(t *testing.T) {
@@ -969,12 +1278,22 @@ func TestApresentadorDanfse_EmitenteCamposOpcionaisVazios(t *testing.T) {
 				},
 				Email: "",
 			},
+			DPS: models.DPS{InfDPS: models.InfDPS{
+				TpEmit: 1,
+				Prest: &models.Prestador{
+					CNPJ: "12345678000195",
+					End:  &models.EnderecoTomador{XLgr: "Rua Teste", Nro: "123", XBairro: "Centro", EndNac: &models.EndNac{XMun: "São Paulo", UF: "SP", CMun: "3550308", CEP: "01001000"}},
+				},
+			}},
 		},
 	}
 	documento := p.Apresentar(nota)
 
 	if documento.Partes.Emitente.InscricaoMunicipal != "-" {
 		t.Fatalf("emitente IM vazio: esperado %q, obteve %q", "-", documento.Partes.Emitente.InscricaoMunicipal)
+	}
+	if documento.Partes.Emitente.CNPJCPFNIF != "12.345.678/0001-95" {
+		t.Fatalf("prestador identificado: esperado CNPJ formatado, obteve %q", documento.Partes.Emitente.CNPJCPFNIF)
 	}
 	if documento.Partes.Emitente.Telefone != "-" {
 		t.Fatalf("emitente telefone vazio: esperado %q, obteve %q", "-", documento.Partes.Emitente.Telefone)
@@ -1056,6 +1375,7 @@ func TestApresentadorDanfse_TribMunNProcessoSuspVazio(t *testing.T) {
 
 func TestApresentadorDanfse_OpcionaisMonetariosNaoZero(t *testing.T) {
 	p := NovoServicoApresentacaoDanfse()
+	deducao := 200.0
 	nota := models.NFSe{
 		InfNFSe: models.InfNFSe{
 			Valores: models.Valores{
@@ -1078,7 +1398,7 @@ func TestApresentadorDanfse_OpcionaisMonetariosNaoZero(t *testing.T) {
 							},
 						},
 						VServPrest: models.VServPrest{VServ: 2000.00},
-						VDedRed:    models.VDedRed{VDR: 200.00},
+						VDedRed:    models.VDedRed{VDR: &deducao},
 						VDescCondIncond: models.VDescCondIncond{
 							VDescIncond: 100.00,
 							VDescCond:   50.00,
@@ -1707,6 +2027,26 @@ func TestApresentadorDanfse_AcessoFinalidadeExplicitoZero(t *testing.T) {
 	if documento.Acesso.Finalidade != "NFS-e regular" {
 		t.Fatalf("finalidade explicito 0: esperado %q, obteve %q", "NFS-e regular", documento.Acesso.Finalidade)
 	}
+	for _, tc := range []struct{ name, xml, want string }{
+		{"novo zero", `<NFSe><infNFSe><DPS><infDPS><finNFSe>0</finNFSe></infDPS></DPS></infNFSe></NFSe>`, "NFS-e regular"},
+		{"novo credito", `<NFSe><infNFSe><DPS><infDPS><finNFSe>1</finNFSe></infDPS></DPS></infNFSe></NFSe>`, "NFS-e de crédito"},
+		{"novo debito", `<NFSe><infNFSe><DPS><infDPS><finNFSe>2</finNFSe></infDPS></DPS></infNFSe></NFSe>`, "NFS-e de débito"},
+		{"legado zero", `<NFSe><infNFSe><DPS><infDPS><IBSCBS><finNFSe>0</finNFSe></IBSCBS></infDPS></DPS></infNFSe></NFSe>`, "NFS-e regular"},
+		{"legado um sem rotulo", `<NFSe><infNFSe><DPS><infDPS><IBSCBS><finNFSe>1</finNFSe></IBSCBS></infDPS></DPS></infNFSe></NFSe>`, "-"},
+		{"legado dois sem rotulo", `<NFSe><infNFSe><DPS><infDPS><IBSCBS><finNFSe>2</finNFSe></IBSCBS></infDPS></DPS></infNFSe></NFSe>`, "-"},
+		{"ausente", `<NFSe><infNFSe><DPS><infDPS/></DPS></infNFSe></NFSe>`, "-"},
+		{"conflito novo zero prevalece", `<NFSe><infNFSe><DPS><infDPS><finNFSe>0</finNFSe><IBSCBS><finNFSe>2</finNFSe></IBSCBS></infDPS></DPS></infNFSe></NFSe>`, "NFS-e regular"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var decoded models.NFSe
+			if err := xml.Unmarshal([]byte(tc.xml), &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Apresentar(decoded).Acesso.Finalidade; got != tc.want {
+				t.Fatalf("finalidade: esperado %q, obtido %q", tc.want, got)
+			}
+		})
+	}
 }
 
 func TestApresentadorDanfse_AcessoFinalidadeAusente(t *testing.T) {
@@ -1813,6 +2153,17 @@ func TestApresentadorDanfse_EmitenteNilPrestFallback(t *testing.T) {
 	}
 	if documento.Partes.Emitente.RegimeApuracaoSN != "-" {
 		t.Fatalf("regimeApuracaoSN nil Prest: esperado %q, obteve %q", "-", documento.Partes.Emitente.RegimeApuracaoSN)
+	}
+	// Legacy fallback is tolerated only for explicit tpEmit=1 (provider role).
+	if documento.Partes.Emitente.CNPJCPFNIF != "12.345.678/0001-95" || documento.Partes.Emitente.Nome != "Empresa Teste" {
+		t.Fatalf("tpEmit=1 explícito deve tolerar fallback do emit: %+v", documento.Partes.Emitente)
+	}
+	for _, tpEmit := range []int{0, 2, 3, 99} {
+		nota.InfNFSe.DPS.InfDPS.TpEmit = tpEmit
+		parte := p.Apresentar(nota).Partes.Emitente
+		if parte.CNPJCPFNIF != "-" || parte.Nome != "-" || parte.Endereco != "-" || parte.RegimeApuracaoSN != "-" {
+			t.Fatalf("tpEmit=%d não pode presumir o emitente como prestador: %+v", tpEmit, parte)
+		}
 	}
 }
 

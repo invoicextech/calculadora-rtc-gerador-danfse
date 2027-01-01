@@ -3,11 +3,16 @@
 
 # Build artifacts
 bin/
+/dist/
+/.release-assets/
 wasm_exec.js
 /danfse
 coverage.out
 coverage.html
-.mirror-manifest
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
 
 # OS / editor
 .DS_Store

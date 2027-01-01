@@ -5,6 +5,8 @@ import (
 	"math"
 	"regexp"
 	"strings"
+
+	"danfse-service/internal/domain/utils/utils_string"
 )
 
 // ---- Tabelas de mapeamento de apresentação ----
@@ -36,9 +38,9 @@ var (
 
 	mapaTipoBeneficioMunicipal = map[int]string{
 		1: "Isenção",
-		2: "Redução da BC em 'ppBM' %'",
-		3: "Redução da BC em R$ 'vInfoBM'",
-		4: "Alíquota Diferenciada de 'aliqDifBM' %",
+		2: "Redução da BC em percentual",
+		3: "Redução da BC em valor",
+		4: "Alíquota diferenciada",
 	}
 
 	mapaTipoRetencaoISSQN = map[int]string{
@@ -83,6 +85,7 @@ var (
 	mapaRegimeApuracaoSN = map[int]string{
 		1: "1 - Regime de apuração dos tributos federais e municipal pelo SN",
 		2: "2 - Regime de apuração dos tributos federais pelo SN e ISSQN por fora do SN",
+		3: "3 - Regime de apuração dos tributos federais e municipal por fora do SN conforme respectivas legislações federal e municipal de cada tributo",
 	}
 
 	mapaTipoEmitente = map[int]string{
@@ -93,22 +96,21 @@ var (
 
 	mapaCStat = map[string]string{
 		"100": "NFS-e Regular",
-		"101": "NFS-e Cancelada",
-		"102": "NFS-e Substituída",
-		"103": "NFS-e de Decisão Judicial ou Administrativa",
-		"104": "NFS-e Emitida em Contingência",
-		"105": "NFS-e de Ajuste",
+		"101": "NFS-e de Substituição Gerada", // Compatibilidade com o leiaute 1.00; não é evento de cancelamento.
+		"102": "NFS-e de Decisão Judicial ou Administrativa",
+		"103": "NFS-e Avulsa",
+		"107": "NFS-e MEI",
 	}
 
 	mapaFinalidadeNFSe = map[int]string{
 		0: "NFS-e regular",
-		1: "NFS-e de substituição",
-		2: "NFS-e de ajuste",
+		1: "NFS-e de crédito",
+		2: "NFS-e de débito",
 	}
 
 	mapaAmbienteGerador = map[string]string{
-		"1": "Ambiente de Produção",
-		"2": "Ambiente de Homologação",
+		"1": "Prefeitura",
+		"2": "Sistema Nacional da NFS-e",
 	}
 
 	mapaTipoAmbiente = map[int]string{
@@ -119,18 +121,35 @@ var (
 
 // ---- Funções de formatação pura ----
 
-// FormatarDocumento formats a CNPJ (14 digits) or CPF (11 digits) string with
-// standard Brazilian masking. Returns the original string when length doesn't
-// match either expected size.
-func FormatarDocumento(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) == 11 {
-		return fmt.Sprintf("%s.%s.%s-%s", s[0:3], s[3:6], s[6:9], s[9:11])
+// FormatarDocumento formats by source: CNPJ, then CPF, then NIF. CNPJ priority
+// in conflicting input preserves the presenter's historical PrimeiroNaoVazio
+// behavior; it does not imply a valid XML choice.
+func FormatarDocumento(cnpj, cpf, nif string) string {
+	cnpj = strings.TrimSpace(cnpj)
+	cpf = strings.TrimSpace(cpf)
+	if cnpj != "" {
+		if len(cnpj) == 14 {
+			valid := true
+			for i := 0; i < len(cnpj); i++ {
+				c := cnpj[i]
+				if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				return fmt.Sprintf("%s.%s.%s/%s-%s", cnpj[0:2], cnpj[2:5], cnpj[5:8], cnpj[8:12], cnpj[12:14])
+			}
+		}
+		return cnpj
 	}
-	if len(s) == 14 {
-		return fmt.Sprintf("%s.%s.%s/%s-%s", s[0:2], s[2:5], s[5:8], s[8:12], s[12:14])
+	if cpf != "" {
+		if len(cpf) == 11 && isDigits(cpf) {
+			return fmt.Sprintf("%s.%s.%s-%s", cpf[0:3], cpf[3:6], cpf[6:9], cpf[9:11])
+		}
+		return cpf
 	}
-	return s
+	return nif
 }
 
 // FormatarCEP formats an 8-digit CEP as "XX.XXX-XXX".
@@ -384,7 +403,7 @@ func MapearRegimeEspecialTributacao(i int) string {
 // MapearRegimeApuracaoSN returns the human-readable description for regApTribSN.
 func MapearRegimeApuracaoSN(i int) string {
 	if v, ok := mapaRegimeApuracaoSN[i]; ok {
-		return v
+		return utils_strings.TruncarComReticencias(v, 77)
 	}
 	return "-"
 }

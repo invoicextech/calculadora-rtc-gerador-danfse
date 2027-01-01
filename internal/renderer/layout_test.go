@@ -169,6 +169,10 @@ func TestLayout_LineStepCM(t *testing.T) {
 	if math.Abs(lineStepCM-expected) > 1e-6 {
 		t.Errorf("lineStepCM = %v, want %v", lineStepCM, expected)
 	}
+	expectedComplementary := (complementarySizePt * 1.2) / cmPt
+	if math.Abs(complementaryLineStepCM-expectedComplementary) > 1e-6 {
+		t.Errorf("complementaryLineStepCM = %v, want 7 pt × 1.2 = %v", complementaryLineStepCM, expectedComplementary)
+	}
 }
 
 func TestLayout_AllocationUsesAvailableSpace(t *testing.T) {
@@ -187,6 +191,10 @@ func TestLayout_AllocationUsesAvailableSpace(t *testing.T) {
 	}
 	if allocation.complementaryLines < 1 {
 		t.Fatal("complementary lines should remain positive")
+	}
+	contentBottom := layout.complementaryTop + complementaryContentOffsetCM + 0.30 + allocation.shiftCM + float64(allocation.complementaryLines)*complementaryLineStepCM + folgaInfoCM
+	if contentBottom > yCanhotoCM+1e-9 {
+		t.Fatalf("complementary allocation reaches %.3f cm and overlaps canhoto at %.3f cm", contentBottom, yCanhotoCM)
 	}
 }
 
@@ -209,6 +217,9 @@ func TestLayout_YInfoComplAndYCanhoto(t *testing.T) {
 	if complementaryLineStepCM <= 0 {
 		t.Errorf("complementaryLineStepCM = %v, want positive step", complementaryLineStepCM)
 	}
+	if math.Abs(complementaryLineStepCM-(7.0*1.2)/cmPt) > 1e-9 {
+		t.Errorf("complementaryLineStepCM = %.6f, want 7 pt line spacing %.6f", complementaryLineStepCM, (7.0*1.2)/cmPt)
+	}
 }
 
 func TestLayout_CanhotoHeightCM(t *testing.T) {
@@ -222,6 +233,11 @@ func TestLayout_ComplementaryLineCountDynamic(t *testing.T) {
 	contentTop := 23.09
 	linesVisible := contarLinhasInformacoesComplementares(contentTop, yComplTributosCM)
 	linesHidden := contarLinhasInformacoesComplementares(contentTop, yComplTributosCM+canhotoHeightCM)
+	wantVisible := int(math.Floor((yComplTributosCM-contentTop-folgaInfoCM)/complementaryLineStepCM + 1e-9))
+	wantHidden := int(math.Floor((yComplTributosCM+canhotoHeightCM-contentTop-folgaInfoCM)/complementaryLineStepCM + 1e-9))
+	if linesVisible != wantVisible || linesHidden != wantHidden {
+		t.Errorf("line counts with 7 pt step = visible %d/%d hidden %d/%d", linesVisible, wantVisible, linesHidden, wantHidden)
+	}
 	if linesHidden <= linesVisible {
 		t.Errorf("hidden canhoto should allow more lines: visible=%d, hidden=%d", linesVisible, linesHidden)
 	}

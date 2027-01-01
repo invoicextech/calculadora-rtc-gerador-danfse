@@ -339,7 +339,8 @@ func fitCell(text string, font *foliofont.Standard, size, limitXCM float64) stri
 // para caber em maxLines linhas de largura width e tamanho size. Se o texto couber,
 // retorna-o intacto. Se não couber e terminar com linhaTributos, preserva o sufixo
 // tributário e ajusta somente o prefixo usando busca binária em runas, construindo
-// prefixo + "... | " + linhaTributos. Se não couber prefixo, retorna linhaTributos.
+// prefixo + "... | " + linhaTributos. Se não couber prefixo, tenta manter o marcador
+// antes da linha tributária fixa.
 // Se não houver sufixo reconhecível, usa o truncamento existente.
 func (r *Renderer) ajustarInformacoesComplementares(texto, linhaTributos string, width, size float64, maxLines int) string {
 	// Se o texto cabe nas linhas disponíveis, retorna-o intacto.
@@ -351,15 +352,19 @@ func (r *Renderer) ajustarInformacoesComplementares(texto, linhaTributos string,
 	if linhaTributos != "" && strings.HasSuffix(texto, linhaTributos) {
 		prefixo := strings.TrimSuffix(texto, linhaTributos)
 		sufixo := " | " + linhaTributos
+		linhasFixas := r.medirLinhas(linhaTributos, width, size)
+		linhasVariaveis := maxLines - linhasFixas
+		marcador := ellipsis + sufixo
 
-		// Busca binária em runas para encontrar o maior prefixo que cabe
-		// dentro do limite de linhas.
+		// Busca binária mantém os totais completos e limita o prefixo ao
+		// orçamento restante, com marcador de corte visível.
 		runes := []rune(prefixo)
 		lo, hi, melhor := 0, len(runes)-1, ""
 		for lo <= hi {
 			meio := (lo + hi) / 2
 			cand := strings.TrimRight(string(runes[:meio]), " ") + ellipsis + sufixo
-			if r.medirLinhas(cand, width, size) <= maxLines {
+			prefixoMarcado := strings.TrimRight(string(runes[:meio]), " ") + ellipsis
+			if r.medirLinhas(cand, width, size) <= maxLines && r.medirLinhas(prefixoMarcado, width, size) <= linhasVariaveis {
 				melhor = cand
 				lo = meio + 1
 			} else {
@@ -369,10 +374,28 @@ func (r *Renderer) ajustarInformacoesComplementares(texto, linhaTributos string,
 		if melhor != "" {
 			return melhor
 		}
-		// Nenhum prefixo cabe — retorna só a linha tributária (sem pipe).
+		// Mesmo sem espaço para um prefixo, tenta exibir a marca de corte antes
+		// da linha fixa; nunca corta os totais.
+		if r.medirLinhas(marcador, width, size) <= maxLines {
+			return marcador
+		}
 		return linhaTributos
 	}
 
-	// Sem sufixo reconhecível — usa o truncamento existente.
-	return r.truncateLines(texto, width, size, maxLines)
+	// Sem sufixo reconhecível, limita apenas o texto complementar e ajusta
+	// as reticências à largura disponível sem alterar os demais usos de truncateLines.
+	remaining := strings.TrimSpace(texto)
+	var linhas []string
+	for len(linhas) < maxLines && remaining != "" {
+		part, consumed := nextTextLine(remaining, r.regular, size, width)
+		if part == "" || consumed == 0 {
+			break
+		}
+		linhas = append(linhas, part)
+		remaining = strings.TrimSpace(remaining[consumed:])
+	}
+	if remaining != "" && len(linhas) > 0 {
+		linhas[len(linhas)-1] = truncateText(strings.TrimRight(linhas[len(linhas)-1], " ")+ellipsis, r.regular, size, width)
+	}
+	return strings.Join(linhas, "\n")
 }

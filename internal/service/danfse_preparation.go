@@ -119,6 +119,12 @@ func (g *ServicoPreparacaoDanfse) enriquecerMunicipios(notaFiscal *models.NFSe) 
 		notaFiscal.InfNFSe.Emit.EnderNac.XMun = nome
 		notaFiscal.InfNFSe.Emit.EnderNac.UF = uf
 	}
+	if prest := notaFiscal.InfNFSe.DPS.InfDPS.Prest; prest != nil && prest.End != nil && prest.End.EndNac != nil {
+		if nome, uf, encontrado := g.resolverMunicipio(prest.End.EndNac.CMun); encontrado {
+			prest.End.EndNac.XMun = nome
+			prest.End.EndNac.UF = uf
+		}
+	}
 
 	if toma := notaFiscal.InfNFSe.DPS.InfDPS.Toma; toma != nil && toma.End != nil && toma.End.EndNac != nil {
 		if nome, uf, encontrado := g.resolverMunicipio(toma.End.EndNac.CMun); encontrado {
@@ -181,9 +187,59 @@ func (g *ServicoPreparacaoDanfse) resolverMunicipio(codigo string) (nome, uf str
 
 func (g *ServicoPreparacaoDanfse) calcularExclusoesReducoesBC(nota *models.NFSe) {
 	valoresDps := nota.InfNFSe.DPS.InfDPS.Valores
-	total := valoresDps.VDescCondIncond.VDescIncond + nota.InfNFSe.Valores.VISSQN + nota.InfNFSe.Valores.VCalcDR
+	total := valoresDps.VDescCondIncond.VDescIncond + nota.InfNFSe.Valores.VISSQN
 	if nota.InfNFSe.IBSCBS != nil {
-		total += nota.InfNFSe.IBSCBS.Valores.VCalcReeRepRes
+		resposta := nota.InfNFSe.IBSCBS.Valores
+		if resposta.VCalcAjusteBCIBSCBS != nil || resposta.VCalcAjusteBCLocImoveis != nil {
+			codigo := strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.CServ.CTribNac)
+			operacao := ""
+			if nota.InfNFSe.DPS.InfDPS.IBSCBS != nil {
+				operacao = strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.IBSCBS.CIndOp)
+			}
+			codigoConhecido := len(codigo) == 6
+			for _, r := range codigo {
+				if r < '0' || r > '9' {
+					codigoConhecido = false
+					break
+				}
+			}
+			if codigoConhecido && codigo >= "990301" && codigo <= "990305" {
+				operacaoImovel := len(operacao) == 6 && strings.HasPrefix(operacao, "02")
+				for _, r := range operacao {
+					if r < '0' || r > '9' {
+						operacaoImovel = false
+						break
+					}
+				}
+				if operacao != "" && !operacaoImovel {
+					// O subitem 99.03 identifica imóveis; um cIndOp informado
+					// fora de 02XXXX contradiz esse contexto.
+					nota.VExclusoesReducoesBC = 0
+					return
+				}
+				if resposta.VCalcAjusteBCLocImoveis == nil {
+					nota.VExclusoesReducoesBC = 0
+					return
+				}
+				total += *resposta.VCalcAjusteBCLocImoveis
+			} else if codigoConhecido {
+				if resposta.VCalcAjusteBCIBSCBS == nil {
+					nota.VExclusoesReducoesBC = 0
+					return
+				}
+				total += *resposta.VCalcAjusteBCIBSCBS
+			} else if resposta.VCalcAjusteBCIBSCBS != nil && resposta.VCalcAjusteBCLocImoveis != nil {
+				// Ambos montantes sem contexto suficiente: total indeterminado.
+				nota.VExclusoesReducoesBC = 0
+				return
+			} else if resposta.VCalcAjusteBCIBSCBS != nil {
+				total += *resposta.VCalcAjusteBCIBSCBS
+			} else {
+				total += *resposta.VCalcAjusteBCLocImoveis
+			}
+		} else if resposta.VCalcReeRepRes != nil {
+			total += *resposta.VCalcReeRepRes
+		}
 	}
 	if valoresDps.Trib.TribFed != nil && valoresDps.Trib.TribFed.PisCofins != nil {
 		total += valoresDps.Trib.TribFed.PisCofins.VPis + valoresDps.Trib.TribFed.PisCofins.VCofins
@@ -250,6 +306,8 @@ func montarTextoCompl(nota *models.NFSe) string {
 			itemPedParts = append(itemPedParts, v)
 		}
 	}
+	// In the supported 1.01 packages, xOutInf is a direct infNFSe field.
+	// Do not fall back to the unrelated DPS/serv/infoCompl path.
 	gruposCampos := [][]campo{
 		{{"Inf. Cont.:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.InfoCompl.XInfComp)}},
 		{{"NFS-e Subst.:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Subst.ChSubstda)}},
@@ -257,7 +315,7 @@ func montarTextoCompl(nota *models.NFSe) string {
 		{{"Cod. Obra:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.Obra.CObra)}, {"Insc. Imob.:", inscImob}},
 		{{"Cod. Evt.:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.AtvEvento.IdAtvEvt)}},
 		{{"Doc. Tec.:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.InfoCompl.IdDocTec)}},
-		{{"Núm. Ped.:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.InfoCompl.XPed)}, {"Item Ped.:", strings.Join(itemPedParts, ", ")}, {"Inf. A. T. Mun.:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.InfoCompl.XOutInf)}},
+		{{"Núm. Ped.:", strings.TrimSpace(nota.InfNFSe.DPS.InfDPS.Serv.InfoCompl.XPed)}, {"Item Ped.:", strings.Join(itemPedParts, ", ")}, {"Inf. A. T. Mun.:", strings.TrimSpace(nota.InfNFSe.XOutInf)}},
 	}
 	var partes []string
 	for _, grupo := range gruposCampos {

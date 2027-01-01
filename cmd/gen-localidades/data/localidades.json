@@ -143,6 +143,11 @@
   ],
   "municipios": [
     {
+      "codigo": 1100015,
+      "nome": "Alta Floresta D'Oeste",
+      "ufCodigo": 11
+    },
+    {
       "codigo": 1100379,
       "nome": "Alto Alegre dos Parecis",
       "ufCodigo": 11
@@ -150,6 +155,11 @@
     {
       "codigo": 1100403,
       "nome": "Alto Paraíso",
+      "ufCodigo": 11
+    },
+    {
+      "codigo": 1100346,
+      "nome": "Alvorada D'Oeste",
       "ufCodigo": 11
     },
     {
@@ -223,6 +233,11 @@
       "ufCodigo": 11
     },
     {
+      "codigo": 1100098,
+      "nome": "Espigão D'Oeste",
+      "ufCodigo": 11
+    },
+    {
       "codigo": 1101005,
       "nome": "Governador Jorge Teixeira",
       "ufCodigo": 11
@@ -248,6 +263,11 @@
       "ufCodigo": 11
     },
     {
+      "codigo": 1100130,
+      "nome": "Machadinho D'Oeste",
+      "ufCodigo": 11
+    },
+    {
       "codigo": 1101203,
       "nome": "Ministro Andreazza",
       "ufCodigo": 11
@@ -260,6 +280,11 @@
     {
       "codigo": 1101401,
       "nome": "Monte Negro",
+      "ufCodigo": 11
+    },
+    {
+      "codigo": 1100148,
+      "nome": "Nova Brasilândia D'Oeste",
       "ufCodigo": 11
     },
     {
@@ -320,6 +345,16 @@
     {
       "codigo": 1100288,
       "nome": "Rolim de Moura",
+      "ufCodigo": 11
+    },
+    {
+      "codigo": 1100296,
+      "nome": "Santa Luzia D'Oeste",
+      "ufCodigo": 11
+    },
+    {
+      "codigo": 1101484,
+      "nome": "São Felipe D'Oeste",
       "ufCodigo": 11
     },
     {
@@ -1313,6 +1348,11 @@
       "ufCodigo": 15
     },
     {
+      "codigo": 1505551,
+      "nome": "Pau D'Arco",
+      "ufCodigo": 15
+    },
+    {
       "codigo": 1505601,
       "nome": "Peixe-Boi",
       "ufCodigo": 15
@@ -2120,6 +2160,11 @@
     {
       "codigo": 1716208,
       "nome": "Paranã",
+      "ufCodigo": 17
+    },
+    {
+      "codigo": 1716307,
+      "nome": "Pau D'Arco",
       "ufCodigo": 17
     },
     {
@@ -2983,6 +3028,11 @@
       "ufCodigo": 21
     },
     {
+      "codigo": 2107407,
+      "nome": "Olho d'Água das Cunhãs",
+      "ufCodigo": 21
+    },
+    {
       "codigo": 2107456,
       "nome": "Olinda Nova do Maranhão",
       "ufCodigo": 21
@@ -3515,6 +3565,11 @@
     {
       "codigo": 2201150,
       "nome": "Baixa Grande do Ribeiro",
+      "ufCodigo": 22
+    },
+    {
+      "codigo": 2201176,
+      "nome": "Barra D'Alcântara",
       "ufCodigo": 22
     },
     {
@@ -4138,6 +4193,11 @@
       "ufCodigo": 22
     },
     {
+      "codigo": 2207108,
+      "nome": "Olho D'Água do Piauí",
+      "ufCodigo": 22
+    },
+    {
       "codigo": 2207207,
       "nome": "Padre Marcos",
       "ufCodigo": 22
@@ -4185,6 +4245,11 @@
     {
       "codigo": 2207777,
       "nome": "Patos do Piauí",
+      "ufCodigo": 22
+    },
+    {
+      "codigo": 2207793,
+      "nome": "Pau D'Arco do Piauí",
       "ufCodigo": 22
     },
     {
@@ -5788,6 +5853,11 @@
       "ufCodigo": 24
     },
     {
+      "codigo": 2406205,
+      "nome": "Lagoa d'Anta",
+      "ufCodigo": 24
+    },
+    {
       "codigo": 2406304,
       "nome": "Lagoa de Pedras",
       "ufCodigo": 24
@@ -5895,6 +5965,11 @@
     {
       "codigo": 2408300,
       "nome": "Nova Cruz",
+      "ufCodigo": 24
+    },
+    {
+      "codigo": 2408409,
+      "nome": "Olho d'Água do Borges",
       "ufCodigo": 24
     },
     {
@@ -6813,6 +6888,11 @@
       "ufCodigo": 25
     },
     {
+      "codigo": 2508703,
+      "nome": "Mãe d'Água",
+      "ufCodigo": 25
+    },
+    {
       "codigo": 2508802,
       "nome": "Malta",
       "ufCodigo": 25
@@ -6915,6 +6995,11 @@
     {
       "codigo": 2510303,
       "nome": "Nova Palmeira",
+      "ufCodigo": 25
+    },
+    {
+      "codigo": 2510402,
+      "nome": "Olho d'Água",
       "ufCodigo": 25
     },
     {
@@ -8608,6 +8693,21 @@
       "ufCodigo": 27
     },
     {
+      "codigo": 2705705,
+      "nome": "Olho d'Água das Flores",
+      "ufCodigo": 27
+    },
+    {
+      "codigo": 2705804,
+      "nome": "Olho d'Água do Casado",
+      "ufCodigo": 27
+    },
+    {
+      "codigo": 2705903,
+      "nome": "Olho d'Água Grande",
+      "ufCodigo": 27
+    },
+    {
       "codigo": 2706000,
       "nome": "Olivença",
       "ufCodigo": 27
@@ -8770,6 +8870,11 @@
     {
       "codigo": 2708956,
       "nome": "Senador Rui Palmeira",
+      "ufCodigo": 27
+    },
+    {
+      "codigo": 2709004,
+      "nome": "Tanque d'Arca",
       "ufCodigo": 27
     },
     {
@@ -8940,6 +9045,11 @@
     {
       "codigo": 2803104,
       "nome": "Itabi",
+      "ufCodigo": 28
+    },
+    {
+      "codigo": 2803203,
+      "nome": "Itaporanga d'Ajuda",
       "ufCodigo": 28
     },
     {
@@ -9755,6 +9865,11 @@
     {
       "codigo": 2910008,
       "nome": "Dário Meira",
+      "ufCodigo": 29
+    },
+    {
+      "codigo": 2910057,
+      "nome": "Dias d'Ávila",
       "ufCodigo": 29
     },
     {
@@ -13898,6 +14013,11 @@
       "ufCodigo": 31
     },
     {
+      "codigo": 3145455,
+      "nome": "Olhos-d'Água",
+      "ufCodigo": 31
+    },
+    {
       "codigo": 3145505,
       "nome": "Olímpio Noronha",
       "ufCodigo": 31
@@ -14195,6 +14315,11 @@
     {
       "codigo": 3150505,
       "nome": "Pimenta",
+      "ufCodigo": 31
+    },
+    {
+      "codigo": 3150539,
+      "nome": "Pingo-d'Água",
       "ufCodigo": 31
     },
     {
@@ -16493,6 +16618,11 @@
       "ufCodigo": 35
     },
     {
+      "codigo": 3502606,
+      "nome": "Aparecida d'Oeste",
+      "ufCodigo": 35
+    },
+    {
       "codigo": 3502705,
       "nome": "Apiaí",
       "ufCodigo": 35
@@ -17223,6 +17353,11 @@
       "ufCodigo": 35
     },
     {
+      "codigo": 3515202,
+      "nome": "Estrela d'Oeste",
+      "ufCodigo": 35
+    },
+    {
       "codigo": 3515301,
       "nome": "Estrela do Norte",
       "ufCodigo": 35
@@ -17370,6 +17505,11 @@
     {
       "codigo": 3517901,
       "nome": "Guaraci",
+      "ufCodigo": 35
+    },
+    {
+      "codigo": 3518008,
+      "nome": "Guarani d'Oeste",
       "ufCodigo": 35
     },
     {
@@ -18328,6 +18468,11 @@
       "ufCodigo": 35
     },
     {
+      "codigo": 3535200,
+      "nome": "Palmeira d'Oeste",
+      "ufCodigo": 35
+    },
+    {
       "codigo": 3535309,
       "nome": "Palmital",
       "ufCodigo": 35
@@ -18908,8 +19053,18 @@
       "ufCodigo": 35
     },
     {
+      "codigo": 3545803,
+      "nome": "Santa Bárbara d'Oeste",
+      "ufCodigo": 35
+    },
+    {
       "codigo": 3546009,
       "nome": "Santa Branca",
+      "ufCodigo": 35
+    },
+    {
+      "codigo": 3546108,
+      "nome": "Santa Clara d'Oeste",
       "ufCodigo": 35
     },
     {
@@ -18965,6 +19120,11 @@
     {
       "codigo": 3547106,
       "nome": "Santa Mercedes",
+      "ufCodigo": 35
+    },
+    {
+      "codigo": 3547403,
+      "nome": "Santa Rita d'Oeste",
       "ufCodigo": 35
     },
     {
@@ -19080,6 +19240,11 @@
     {
       "codigo": 3549250,
       "nome": "São João de Iracema",
+      "ufCodigo": 35
+    },
+    {
+      "codigo": 3549300,
+      "nome": "São João do Pau d'Alho",
       "ufCodigo": 35
     },
     {
@@ -20018,6 +20183,11 @@
       "ufCodigo": 41
     },
     {
+      "codigo": 4107157,
+      "nome": "Diamante D'Oeste",
+      "ufCodigo": 41
+    },
+    {
       "codigo": 4107108,
       "nome": "Diamante do Norte",
       "ufCodigo": 41
@@ -20330,6 +20500,11 @@
     {
       "codigo": 4111100,
       "nome": "Itambé",
+      "ufCodigo": 41
+    },
+    {
+      "codigo": 4111209,
+      "nome": "Itapejara d'Oeste",
       "ufCodigo": 41
     },
     {
@@ -20848,6 +21023,11 @@
       "ufCodigo": 41
     },
     {
+      "codigo": 4119004,
+      "nome": "Pérola d'Oeste",
+      "ufCodigo": 41
+    },
+    {
       "codigo": 4119103,
       "nome": "Piên",
       "ufCodigo": 41
@@ -21010,6 +21190,11 @@
     {
       "codigo": 4121307,
       "nome": "Rancho Alegre",
+      "ufCodigo": 41
+    },
+    {
+      "codigo": 4121356,
+      "nome": "Rancho Alegre D'Oeste",
       "ufCodigo": 41
     },
     {
@@ -21245,6 +21430,11 @@
     {
       "codigo": 4125100,
       "nome": "São João do Triunfo",
+      "ufCodigo": 41
+    },
+    {
+      "codigo": 4125209,
+      "nome": "São Jorge d'Oeste",
       "ufCodigo": 41
     },
     {
@@ -22035,6 +22225,11 @@
     {
       "codigo": 4206652,
       "nome": "Guatambú",
+      "ufCodigo": 42
+    },
+    {
+      "codigo": 4206702,
+      "nome": "Herval d'Oeste",
       "ufCodigo": 42
     },
     {
@@ -24778,6 +24973,11 @@
       "ufCodigo": 43
     },
     {
+      "codigo": 4317103,
+      "nome": "Sant'Ana do Livramento",
+      "ufCodigo": 43
+    },
+    {
       "codigo": 4316709,
       "nome": "Santa Bárbara do Sul",
       "ufCodigo": 43
@@ -26028,6 +26228,11 @@
       "ufCodigo": 51
     },
     {
+      "codigo": 5103361,
+      "nome": "Conquista D'Oeste",
+      "ufCodigo": 51
+    },
+    {
       "codigo": 5103379,
       "nome": "Cotriguaçu",
       "ufCodigo": 51
@@ -26063,6 +26268,11 @@
       "ufCodigo": 51
     },
     {
+      "codigo": 5103809,
+      "nome": "Figueirópolis D'Oeste",
+      "ufCodigo": 51
+    },
+    {
       "codigo": 5103858,
       "nome": "Gaúcha do Norte",
       "ufCodigo": 51
@@ -26070,6 +26280,11 @@
     {
       "codigo": 5103908,
       "nome": "General Carneiro",
+      "ufCodigo": 51
+    },
+    {
+      "codigo": 5103957,
+      "nome": "Glória D'Oeste",
       "ufCodigo": 51
     },
     {
@@ -26143,6 +26358,11 @@
       "ufCodigo": 51
     },
     {
+      "codigo": 5105234,
+      "nome": "Lambari D'Oeste",
+      "ufCodigo": 51
+    },
+    {
       "codigo": 5105259,
       "nome": "Lucas do Rio Verde",
       "ufCodigo": 51
@@ -26160,6 +26380,11 @@
     {
       "codigo": 5105606,
       "nome": "Matupá",
+      "ufCodigo": 51
+    },
+    {
+      "codigo": 5105622,
+      "nome": "Mirassol d'Oeste",
       "ufCodigo": 51
     },
     {
@@ -27608,6 +27833,11 @@
       "ufCodigo": 52
     },
     {
+      "codigo": 5220009,
+      "nome": "São João d'Aliança",
+      "ufCodigo": 52
+    },
+    {
       "codigo": 5220058,
       "nome": "São João da Paraúna",
       "ufCodigo": 52
@@ -27660,6 +27890,11 @@
     {
       "codigo": 5220686,
       "nome": "Simolândia",
+      "ufCodigo": 52
+    },
+    {
+      "codigo": 5220702,
+      "nome": "Sítio d'Abadia",
       "ufCodigo": 52
     },
     {

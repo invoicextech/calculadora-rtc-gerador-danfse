@@ -1,10 +1,13 @@
 package renderer
 
 import (
+	"bytes"
+	"compress/zlib"
 	"context"
+	"io"
 	"math"
-	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,54 +22,84 @@ func TestRenderer_ProducesA4PDF(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	nota := models.NFSe{}
-	nota.MarcaDagua = "CANCELADA"
-	nota.InfNFSe.Id = "NFS123456"
-	nota.InfNFSe.NNFSe = "1"
-	nota.InfNFSe.AmbGer = "1"
-	nota.InfNFSe.Emit.EnderNac.XMun = "São Paulo"
-	nota.InfNFSe.Emit.EnderNac.UF = "SP"
-	nota.InfNFSe.DPS.InfDPS.TpAmb = 1
-	nota.InfNFSe.DPS.InfDPS.TpEmit = 1
-	nota.InfNFSe.DPS.InfDPS.Serv.CServ.XDescServ = "Serviço de teste"
-	nota.InfNFSe.DPS.InfDPS.Serv.LocPrest.UF = "SP"
-	nota.InfNFSe.DPS.InfDPS.Serv.LocPrest.Pais = "Brasil"
-	nota.InfNFSe.DPS.InfDPS.Valores.VServPrest.VServ = 100
-	nota.InfNFSe.Valores.VLiq = 100
-	nota.ExibicaoDescServ = "Serviço de teste"
-	nota.ExibicaoCompl = "Informações complementares"
-	nota.ExibicaoLinhaTributos = "Totais aproximados dos Tributos: -"
-
 	presenter := service.NovoServicoApresentacaoDanfse()
-	doc := presenter.Apresentar(nota)
+	tests := []struct {
+		ambGer        string
+		tpAmb         int
+		gerador, tipo string
+		aviso         bool
+	}{
+		{"1", 1, "Prefeitura", "Produção", false},
+		{"1", 2, "Prefeitura", "Homologação", true},
+		{"2", 1, "Sistema Nacional da NFS-e", "Produção", false},
+		{"2", 2, "Sistema Nacional da NFS-e", "Homologação", true},
+	}
+	for _, tc := range tests {
+		nota := models.NFSe{}
+		nota.MarcaDagua = "CANCELADA"
+		nota.InfNFSe.Id = "NFS123456"
+		nota.InfNFSe.NNFSe = "1"
+		nota.InfNFSe.AmbGer = tc.ambGer
+		nota.InfNFSe.Emit.EnderNac.XMun = "São Paulo"
+		nota.InfNFSe.Emit.EnderNac.UF = "SP"
+		nota.InfNFSe.DPS.InfDPS.TpAmb = tc.tpAmb
+		nota.InfNFSe.DPS.InfDPS.TpEmit = 1
+		nota.InfNFSe.DPS.InfDPS.Serv.CServ.XDescServ = "Serviço de teste"
+		nota.InfNFSe.DPS.InfDPS.Serv.LocPrest.UF = "SP"
+		nota.InfNFSe.DPS.InfDPS.Serv.LocPrest.Pais = "Brasil"
+		nota.InfNFSe.DPS.InfDPS.Valores.VServPrest.VServ = 100
+		nota.InfNFSe.Valores.VLiq = 100
+		nota.ExibicaoDescServ = "Serviço de teste"
+		nota.ExibicaoCompl = "Informações complementares"
+		nota.ExibicaoLinhaTributos = "Totais aproximados dos Tributos: -"
 
-	pdf, err := renderer.Renderizar(context.Background(), doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(string(pdf), "%PDF-") {
-		t.Fatalf("PDF inválido: %q", pdf[:minPDF(len(pdf), 8)])
-	}
+		doc := presenter.Apresentar(nota)
+		pdf, err := renderer.Renderizar(context.Background(), doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertPDFBasic(t, pdf)
+		pdfPath := writePDFToTempDir(t, "direct.pdf", pdf)
+		assertPDFPageCount(t, pdfPath)
+		assertPDFPageSizeA4(t, pdfPath)
+		text := pdfText(t, pdfPath)
+		if !strings.Contains(text, "São Paulo / SP") {
+			t.Errorf("ambGer=%s tpAmb=%d: cabeçalho não contém Município: São Paulo / SP", tc.ambGer, tc.tpAmb)
+		}
+		if !strings.Contains(text, tc.gerador) || !strings.Contains(text, "Tipo de Ambiente: "+tc.tipo) {
+			t.Errorf("ambGer=%s tpAmb=%d: textos de cabeçalho não correspondem: %q", tc.ambGer, tc.tpAmb, text)
+		}
+		hasWarning := strings.Contains(text, "SEM VALIDADE JURÍDICA")
+		if hasWarning != tc.aviso {
+			t.Errorf("tpAmb=%d ambGer=%s: aviso jurídico=%t, want %t", tc.tpAmb, tc.ambGer, hasWarning, tc.aviso)
+		}
 
-	if _, err := exec.LookPath("pdfinfo"); err != nil {
-		t.Skip("pdfinfo não instalado")
-	}
-	tmp, err := os.CreateTemp(t.TempDir(), "direct-*.pdf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tmp.Write(pdf); err != nil {
-		t.Fatal(err)
-	}
-	if err := tmp.Close(); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command("pdfinfo", tmp.Name()).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(out), "Pages:           1") {
-		t.Fatalf("renderer direto não produziu uma página: %s", out)
+		words := pdfWords(t, pdfPath)
+		var municipioLabel, municipioSao, municipioPaulo, municipioUF, municipioSeparador bool
+		var geradorAmbiente, geradorLabel, geradorFinal bool
+		for _, word := range words {
+			if word.yMin >= 0.30 && word.yMax <= 0.85 && word.xMin >= 15.50 {
+				municipioLabel = municipioLabel || word.texto == "Município:"
+				municipioSao = municipioSao || word.texto == "São"
+				municipioPaulo = municipioPaulo || word.texto == "Paulo"
+				municipioUF = municipioUF || word.texto == "SP"
+				municipioSeparador = municipioSeparador || word.texto == "/"
+				if word.xMax > colXEndCM+0.05 {
+					t.Errorf("município/UF excede quadro: %q xMax=%.2f cm", word.texto, word.xMax)
+				}
+			}
+			if word.yMin >= 0.85 && word.yMax <= 1.25 && word.xMin >= 15.50 {
+				geradorAmbiente = geradorAmbiente || word.texto == "Ambiente"
+				geradorLabel = geradorLabel || word.texto == "Gerador:"
+				geradorFinal = geradorFinal || word.texto == "Prefeitura" || word.texto == "NFS-e"
+				if word.xMax > colXEndCM+0.05 {
+					t.Errorf("ambiente gerador excede quadro: %q xMax=%.2f cm", word.texto, word.xMax)
+				}
+			}
+		}
+		if !municipioLabel || !municipioSao || !municipioPaulo || !municipioUF || !municipioSeparador || !geradorAmbiente || !geradorLabel || !geradorFinal {
+			t.Errorf("ambGer=%s: texto de município/gerador não foi encontrado na faixa geométrica do cabeçalho", tc.ambGer)
+		}
 	}
 }
 
@@ -121,6 +154,212 @@ func TestRenderer_ComplementaryTaxLineTop(t *testing.T) {
 	expectedHidden := yComplTributosCM + canhotoHeightCM
 	if math.Abs(topHidden-expectedHidden) > 1e-9 {
 		t.Errorf("hidden receipt: tax line top = %.4f, want %.4f", topHidden, expectedHidden)
+	}
+
+	tests := []struct {
+		name                 string
+		canhoto              bool
+		variavel             string
+		tributos             string
+		truncado             bool
+		descricao            string
+		linhasComplementares int
+	}{
+		{"curto-com-moeda", true, "Inf. A. T. Mun.: ComplementoATMSintetico", "Totais aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: R$ 1,00; Estaduais: R$ 2,00; Municipais: R$ 3,00;", false, "", 0},
+		{"longo-com-moeda-e-descricao", true, "Inf. A. T. Mun.: ComplementoATMSintetico " + strings.Repeat("conteudo variavel ", 500), "Totais aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: R$ 123.456.789.012,34; Estaduais: R$ 98.765.432.109,87; Municipais: R$ 11.222.333.444,55;", true, strings.Repeat("Descricao longa sintetica ", 40), 0},
+		{"longo-percentuais-zero-sem-canhoto", false, "Inf. A. T. Mun.: ComplementoATMSintetico " + strings.Repeat("conteudo variavel ", 500), "Totais aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: 0,00%; Estaduais: 0,00%; Municipais: 0,00%;", true, "", 0},
+		{"longo-simples-seis", true, "Inf. A. T. Mun.: ComplementoATMSintetico " + strings.Repeat("conteudo variavel ", 500), "Totais aproximados dos Tributos cfe. Lei nº 12.741/2012: Simples Nacional: 6,00%;", true, "", 0},
+		{"curto-simples-zero-sem-canhoto", false, "Inf. A. T. Mun.: ComplementoATMSintetico", "Totais aproximados dos Tributos cfe. Lei nº 12.741/2012: Simples Nacional: 0,00%;", false, "", 0},
+		{"curto-tracos", true, "Inf. A. T. Mun.: ComplementoATMSintetico", "Totais aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: -; Estaduais: -; Municipais: -;", false, "", 0},
+		// A palavra de 574,98 pt cabe na medição antiga (largura - 3 pt),
+		// mas não na largura efetiva do desenho, com os dois recuos de campo.
+		{"limite-largura-sem-canhoto", false, "Inf. A. T. Mun.: ComplementoATMSintetico " + strings.Repeat(strings.Repeat("i", 370)+" ", 30), "Totais aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: R$ 123.456.789.012,34; Estaduais: R$ 98.765.432.109,87; Municipais: R$ 11.222.333.444,55;", true, strings.Repeat("Descricao limite sintetica ", 20), 17},
+		{"longo-sem-tributos", false, "Inf. A. T. Mun.: ComplementoATMSintetico " + strings.Repeat("conteudo variavel ", 500), "", true, "", 0},
+	}
+	renderer, err := NewRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range tests {
+		descricao := "Servico sintetico"
+		if tc.descricao != "" {
+			descricao = tc.descricao
+			if len([]rune(descricao)) > 1297 {
+				t.Fatalf("%s: descrição de teste excede o limite de 1297 runas", tc.name)
+			}
+		}
+		doc := presentation.DocumentoDanfse{
+			Partes: presentation.DadosPartes{
+				Tomador:       presentation.SecaoParte{Visivel: true},
+				Destinatario:  presentation.SecaoParte{Visivel: true},
+				Intermediario: presentation.SecaoParte{Visivel: true},
+			},
+			Servico: presentation.DadosServico{DescServ: descricao},
+			Tributacoes: struct {
+				Municipal presentation.DadosTributacaoMunicipal
+				Federal   presentation.DadosTributacaoFederal
+				IBSCBS    presentation.DadosTributacaoIBSCBS
+			}{Municipal: presentation.DadosTributacaoMunicipal{Visivel: true}},
+			InformacoesComplementares: presentation.DadosInformacoesComplementares{
+				Conteudo:      tc.variavel,
+				LinhaTributos: tc.tributos,
+			},
+			Canhoto: presentation.DadosCanhoto{Visivel: tc.canhoto},
+		}
+		pdf, err := renderer.Renderizar(context.Background(), doc)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		pdfPath := writePDFToTempDir(t, tc.name+".pdf", pdf)
+		assertPDFPageCount(t, pdfPath)
+		assertPDFPageSizeA4(t, pdfPath)
+		text := pdfText(t, pdfPath)
+		normalized := strings.Join(strings.Fields(text), " ")
+		fixed := strings.Join(strings.Fields(tc.tributos), " ")
+		if count := strings.Count(normalized, fixed); fixed != "" && count != 1 {
+			t.Errorf("%s: totais fixos incompletos/duplicados (%d ocorrências): %q", tc.name, count, text)
+		}
+		atmSegment := "Inf. A. T. Mun.: ComplementoATMSintetico"
+		if count := strings.Count(normalized, atmSegment); count != 1 {
+			t.Errorf("%s: segmento ATM ausente/duplicado (%d ocorrências)", tc.name, count)
+		}
+		if tc.truncado && !strings.Contains(normalized, "...") {
+			t.Errorf("%s: corte do conteúdo variável não tem reticências visíveis", tc.name)
+		}
+
+		words := pdfWords(t, pdfPath)
+		layout := montarLayoutPagina(doc)
+		descLines := renderer.medirLinhas(descricao, bodyRight()-bodyLeft()-3, valueSizePt)
+		contentWidth := bodyRight() - bodyLeft() - 2*cm(fieldTextInsetCM)
+		content := renderer.selecionarConteudoComplementar(doc)
+		contentLines := renderer.medirLinhas(content, contentWidth, complementarySizePt)
+		allocation := calcularAlocacaoTexto(layout, doc, descLines, contentLines)
+		assertGridAnchors(t, words, allocation.shiftCM, layout)
+		if tc.descricao != "" && allocation.shiftCM < complementaryLineStepCM {
+			t.Errorf("%s: descrição longa não deslocou o bloco complementar: shift %.3f cm", tc.name, allocation.shiftCM)
+		}
+		if tc.linhasComplementares > 0 && allocation.complementaryLines != tc.linhasComplementares {
+			t.Errorf("%s: orçamento de %d linhas, esperado %d", tc.name, allocation.complementaryLines, tc.linhasComplementares)
+		}
+		if tc.linhasComplementares > 0 {
+			height := float64(allocation.complementaryLines) * complementaryLineStepCM * cmPt
+			t.Logf("%s: altura/passo sem epsilon = %.17g, floor = %.0f", tc.name, height/(complementarySizePt*1.2), math.Floor(height/(complementarySizePt*1.2)))
+		}
+		adjusted := renderer.ajustarInformacoesComplementares(content, tc.tributos, contentWidth, complementarySizePt, allocation.complementaryLines)
+		expectedLines := renderer.medirLinhas(adjusted, contentWidth, complementarySizePt)
+		if expectedLines > allocation.complementaryLines || tc.linhasComplementares > 0 && expectedLines != tc.linhasComplementares {
+			t.Errorf("%s: ajuste usa %d linhas, orçamento %d, esperado %d", tc.name, expectedLines, allocation.complementaryLines, tc.linhasComplementares)
+		}
+		// A extração separa palavras extensas quebradas entre duas linhas.
+		if !strings.Contains(strings.Join(strings.Fields(text), ""), strings.Join(strings.Fields(adjusted), "")) {
+			t.Errorf("%s: conteúdo complementar ajustado não aparece integralmente no PDF", tc.name)
+		}
+		markerIndex, lastIndex := -1, -1
+		lastToken := strings.Fields(adjusted)[len(strings.Fields(adjusted))-1]
+		for i, word := range words {
+			if word.texto == "ComplementoATMSintetico" && markerIndex < 0 {
+				markerIndex = i
+			}
+			if markerIndex >= 0 && word.texto == lastToken {
+				lastIndex = i
+			}
+		}
+		if markerIndex < 0 || lastIndex < markerIndex {
+			t.Fatalf("%s: não foi possível localizar o marcador e o fim do complemento no PDF", tc.name)
+		}
+		lastContentY := 0.0
+		lastLineY := -1.0
+		renderedLines := 0
+		ellipsisVisible := false
+		for _, word := range words[markerIndex : lastIndex+1] {
+			if word.xMin < gridLeftCM-0.05 || word.xMax > colXEndCM+0.05 {
+				t.Errorf("%s: texto complementar fora da grade: %q x=%.2f..%.2f cm", tc.name, word.texto, word.xMin, word.xMax)
+			}
+			if word.yMax > lastContentY {
+				lastContentY = word.yMax
+			}
+			if math.Abs(word.yMin-lastLineY) > 0.01 {
+				renderedLines++
+				lastLineY = word.yMin
+			}
+			ellipsisVisible = ellipsisVisible || strings.HasSuffix(word.texto, "...")
+		}
+		if renderedLines != expectedLines {
+			t.Errorf("%s: PDF desenhou %d linhas complementares, ajuste mediu %d", tc.name, renderedLines, expectedLines)
+		}
+		bottom := canhotoBottomCM - folgaInfoCM
+		if tc.canhoto {
+			bottom = yCanhotoCM - folgaInfoCM
+		}
+		if lastContentY > bottom+0.02 {
+			t.Errorf("%s: conteúdo complementar invade limite inferior %.2f cm (último yMax %.2f)", tc.name, bottom, lastContentY)
+		}
+		if tc.truncado && !ellipsisVisible {
+			t.Errorf("%s: reticências não aparecem na caixa do conteúdo complementar", tc.name)
+		}
+
+		// Folio 0.10.1 emite texto Standard como strings literais Tj precedidas
+		// por /F<n> <pontos> Tf; confirme o operador efetivo do marcador ASCII.
+		foundSevenPoint := false
+		effectiveSize := 0.0
+		for offset := 0; offset < len(pdf); {
+			rel := bytes.Index(pdf[offset:], []byte("stream"))
+			if rel < 0 {
+				break
+			}
+			streamPos := offset + rel
+			dataStart := streamPos + len("stream")
+			if dataStart < len(pdf) && pdf[dataStart] == '\r' {
+				dataStart++
+			}
+			if dataStart < len(pdf) && pdf[dataStart] == '\n' {
+				dataStart++
+			}
+			endRel := bytes.Index(pdf[dataStart:], []byte("endstream"))
+			if endRel < 0 {
+				break
+			}
+			end := dataStart + endRel
+			startDict := bytes.LastIndex(pdf[:streamPos], []byte("<<"))
+			if startDict >= 0 && bytes.Contains(pdf[startDict:streamPos], []byte("/FlateDecode")) {
+				zr, zerr := zlib.NewReader(bytes.NewReader(pdf[dataStart:end]))
+				if zerr == nil {
+					decoded, readErr := io.ReadAll(zr)
+					_ = zr.Close()
+					stream := string(decoded)
+					markerPos := strings.Index(stream, "ComplementoATMSintetico")
+					if readErr == nil && markerPos >= 0 {
+						literalStart := strings.LastIndex(stream[:markerPos], "(")
+						literalEnd := strings.Index(stream[markerPos:], ") Tj")
+						btPos := -1
+						if literalStart >= 0 && literalEnd >= 0 {
+							btPos = strings.LastIndex(stream[:literalStart], "BT")
+						}
+						tfRel := -1
+						if btPos >= 0 {
+							tfRel = strings.LastIndex(stream[btPos:literalStart], " Tf")
+						}
+						if tfRel >= 0 {
+							tfPos := btPos + tfRel
+							lineStart := strings.LastIndex(stream[:tfPos], "\n") + 1
+							operands := strings.Fields(stream[lineStart:tfPos])
+							if len(operands) >= 2 {
+								size, parseErr := strconv.ParseFloat(operands[len(operands)-1], 64)
+								if parseErr == nil {
+									effectiveSize = size
+									foundSevenPoint = size == 7.0
+								}
+							}
+						}
+					}
+				}
+			}
+			offset = end + len("endstream")
+		}
+		if !foundSevenPoint {
+			t.Errorf("%s: operador Tf associado a ComplementoATMSintetico não comprova 7 pt", tc.name)
+		}
+		t.Logf("%s: complemento %d/%d linhas, orçamento %d; yMax %.3f cm, limite %.3f cm; marcador Tf %.1f pt", tc.name, renderedLines, expectedLines, allocation.complementaryLines, lastContentY, bottom, effectiveSize)
 	}
 }
 

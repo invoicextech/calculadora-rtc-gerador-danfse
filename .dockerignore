@@ -3,6 +3,10 @@
 
 # Build artifacts
 bin/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
 
 # OS / editor
 .DS_Store

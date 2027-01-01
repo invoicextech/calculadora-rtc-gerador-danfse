@@ -1,35 +1,53 @@
 package presentation
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestFormatarDocumento_CPF(t *testing.T) {
-	got := FormatarDocumento("12345678901")
-	want := "123.456.789-01"
-	if got != want {
-		t.Fatalf("FormatarDocumento(CPF): esperado %q, obtido %q", want, got)
+	for _, tc := range []struct{ cpf, nif, want string }{
+		{"12345678901", "", "123.456.789-01"},
+		{"12345678901", "DE123456789", "123.456.789-01"},
+	} {
+		if got := FormatarDocumento("", tc.cpf, tc.nif); got != tc.want {
+			t.Fatalf("FormatarDocumento(CPF): esperado %q, obtido %q", tc.want, got)
+		}
 	}
 }
 
 func TestFormatarDocumentoCNPJ(t *testing.T) {
-	got := FormatarDocumento("12345678000195")
-	want := "12.345.678/0001-95"
-	if got != want {
-		t.Fatalf("FormatarDocumento(CNPJ): esperado %q, obtido %q", want, got)
+	for _, tc := range []struct{ cnpj, cpf, nif, want string }{
+		{"12345678000195", "12345678901", "DE123456789", "12.345.678/0001-95"},
+		{"12ABC34501DE35", "", "", "12.ABC.345/01DE-35"},
+	} {
+		if got := FormatarDocumento(tc.cnpj, tc.cpf, tc.nif); got != tc.want {
+			t.Fatalf("FormatarDocumento(CNPJ %q): esperado %q, obtido %q", tc.cnpj, tc.want, got)
+		}
 	}
 }
 
 func TestFormatarDocumentoInvalidLength(t *testing.T) {
-	got := FormatarDocumento("12345")
+	got := FormatarDocumento("12345", "", "")
 	want := "12345"
 	if got != want {
 		t.Fatalf("FormatarDocumento(invalid): esperado %q, obtido %q", want, got)
 	}
+	for _, tc := range []struct{ cnpj, cpf, nif, want string }{
+		{"", "", "DE123456789", "DE123456789"},
+		{"", "", "DE123456789ABC", "DE123456789ABC"},
+		{"", "1234567890A", "DE123456789", "1234567890A"},
+		{"", "", "", ""},
+	} {
+		if got := FormatarDocumento(tc.cnpj, tc.cpf, tc.nif); got != tc.want {
+			t.Fatalf("FormatarDocumento(%q,%q,%q): esperado %q, obtido %q", tc.cnpj, tc.cpf, tc.nif, tc.want, got)
+		}
+	}
 }
 
 func TestFormatarDocumentoWhitespace(t *testing.T) {
-	got := FormatarDocumento("  12345678901  ")
+	got := FormatarDocumento("", "  12345678901  ", "")
 	want := "123.456.789-01"
 	if got != want {
 		t.Fatalf("FormatarDocumento(whitespace): esperado %q, obtido %q", want, got)
@@ -162,12 +180,14 @@ func TestMapearCStat(t *testing.T) {
 		want string
 	}{
 		{"100", "NFS-e Regular"},
-		{"101", "NFS-e Cancelada"},
-		{"102", "NFS-e Substituída"},
-		{"103", "NFS-e de Decisão Judicial ou Administrativa"},
-		{"104", "NFS-e Emitida em Contingência"},
-		{"105", "NFS-e de Ajuste"},
+		{"101", "NFS-e de Substituição Gerada"},
+		{"102", "NFS-e de Decisão Judicial ou Administrativa"},
+		{"103", "NFS-e Avulsa"},
+		{"107", "NFS-e MEI"},
+		{"104", "104"},
+		{"105", "105"},
 		{"", "-"},
+		{" 101 ", "NFS-e de Substituição Gerada"},
 		{"999", "999"},
 	}
 	for _, tc := range tests {
@@ -191,14 +211,18 @@ func TestMapearTipoAmbiente(t *testing.T) {
 }
 
 func TestMapearAmbienteGerador(t *testing.T) {
-	if got := MapearAmbienteGerador("1"); got != "Ambiente de Produção" {
-		t.Fatalf("MapearAmbienteGerador(1): esperado %q, obtido %q", "Ambiente de Produção", got)
+	tests := []struct {
+		code string
+		want string
+	}{
+		{"1", "Prefeitura"},
+		{"2", "Sistema Nacional da NFS-e"},
+		{"9", "-"},
 	}
-	if got := MapearAmbienteGerador("2"); got != "Ambiente de Homologação" {
-		t.Fatalf("MapearAmbienteGerador(2): esperado %q, obtido %q", "Ambiente de Homologação", got)
-	}
-	if got := MapearAmbienteGerador("9"); got != "-" {
-		t.Fatalf("MapearAmbienteGerador(9): esperado %q, obtido %q", "-", got)
+	for _, tc := range tests {
+		if got := MapearAmbienteGerador(tc.code); got != tc.want {
+			t.Errorf("MapearAmbienteGerador(%q): esperado %q, obtido %q", tc.code, tc.want, got)
+		}
 	}
 }
 
@@ -226,8 +250,8 @@ func TestMapearFinalidadeNFSe(t *testing.T) {
 		want string
 	}{
 		{0, "NFS-e regular"},
-		{1, "NFS-e de substituição"},
-		{2, "NFS-e de ajuste"},
+		{1, "NFS-e de crédito"},
+		{2, "NFS-e de débito"},
 		{9, "-"},
 	}
 	for _, tc := range tests {
@@ -301,17 +325,24 @@ func TestMapearRegimeEspecialTributacao(t *testing.T) {
 }
 
 func TestMapearRegimeApuracaoSN(t *testing.T) {
+	if mapaRegimeApuracaoSN[3] != "3 - Regime de apuração dos tributos federais e municipal por fora do SN conforme respectivas legislações federal e municipal de cada tributo" {
+		t.Fatal("opção 3 deve preservar no domínio a descrição integral do XSD (por fora do SN)")
+	}
 	tests := []struct {
 		val  int
 		want string
 	}{
 		{1, "1 - Regime de apuração dos tributos federais e municipal pelo SN"},
 		{2, "2 - Regime de apuração dos tributos federais pelo SN e ISSQN por fora do SN"},
+		{3, "3 - Regime de apuração dos tributos federais e municipal por fora do SN confo..."},
 		{0, "-"},
 		{99, "-"},
 	}
 	for _, tc := range tests {
 		got := MapearRegimeApuracaoSN(tc.val)
+		if !utf8.ValidString(got) || utf8.RuneCountInString(got) > 80 {
+			t.Fatalf("MapearRegimeApuracaoSN(%d): texto deve ter UTF-8 íntegro e até 80 caracteres: %q", tc.val, got)
+		}
 		if got != tc.want {
 			t.Fatalf("MapearRegimeApuracaoSN(%d): esperado %q, obtido %q", tc.val, tc.want, got)
 		}
@@ -342,14 +373,22 @@ func TestMapearTipoBeneficioMunicipal(t *testing.T) {
 		want string
 	}{
 		{1, "Isenção"},
-		{2, "Redução da BC em 'ppBM' %'"},
-		{3, "Redução da BC em R$ 'vInfoBM'"},
-		{4, "Alíquota Diferenciada de 'aliqDifBM' %"},
+		{2, "Redução da BC em percentual"},
+		{3, "Redução da BC em valor"},
+		{4, "Alíquota diferenciada"},
 		{0, "-"},
 		{99, "-"},
 	}
 	for _, tc := range tests {
 		got := MapearTipoBeneficioMunicipal(tc.val)
+		for _, marcador := range []string{"ppBM", "vInfoBM", "aliqDifBM", "'"} {
+			if strings.Contains(got, marcador) {
+				t.Fatalf("MapearTipoBeneficioMunicipal(%d): marcador interno ou aspa indevida em %q", tc.val, got)
+			}
+		}
+		if utf8.RuneCountInString(got) > 40 {
+			t.Fatalf("MapearTipoBeneficioMunicipal(%d): descrição excede o espaço de 40 caracteres: %q", tc.val, got)
+		}
 		if got != tc.want {
 			t.Fatalf("MapearTipoBeneficioMunicipal(%d): esperado %q, obtido %q", tc.val, tc.want, got)
 		}

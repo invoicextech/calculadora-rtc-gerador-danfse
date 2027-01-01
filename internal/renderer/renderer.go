@@ -73,7 +73,7 @@ func (r *Renderer) desenharPagina(page *document.Page, doc presentation.Document
 	}
 	descLines := r.medirLinhas(desc, bodyRight()-bodyLeft()-3, valueSizePt)
 	content := r.selecionarConteudoComplementar(doc)
-	contentLines := r.medirLinhas(content, bodyRight()-bodyLeft()-3, 6.5)
+	contentLines := r.medirLinhas(content, bodyRight()-bodyLeft()-2*cm(fieldTextInsetCM), complementarySizePt)
 	allocation := calcularAlocacaoTexto(layout, doc, descLines, contentLines)
 
 	r.desenharCabecalho(page, doc)
@@ -99,7 +99,7 @@ func (r *Renderer) desenharCabecalho(page *document.Page, doc presentation.Docum
 	if doc.Cabecalho.TipoAmbiente == "Homologação" {
 		r.centerText(page, labelNFSemValidadeJuridica, 5.41*cmPt, 0.95, 10.19*cmPt, 9, r.bold, redRGB)
 	}
-	r.textTop(page, fmt.Sprintf("Município: %s - %s", doc.Cabecalho.Municipio, doc.Cabecalho.UF), gridX4(), 0.45, 8, r.regular)
+	r.textTop(page, fmt.Sprintf("Município: %s / %s", doc.Cabecalho.Municipio, doc.Cabecalho.UF), gridX4(), 0.45, 8, r.regular)
 	r.textTop(page, "Ambiente Gerador: "+doc.Cabecalho.AmbienteGerador, gridX4(), 0.97, 6, r.regular)
 	r.textTop(page, "Tipo de Ambiente: "+doc.Cabecalho.TipoAmbiente, gridX4(), 1.22, 6, r.regular)
 	page.AddLine(bodyLeft(), topToPDFY(1.48), bodyRight(), topToPDFY(1.48), 0.5, blackRGB)
@@ -297,8 +297,10 @@ func (r *Renderer) desenharInformacoesComplementares(page *document.Page, doc pr
 	r.desenharTituloSecao(page, layout.complementaryTop+shift, labelInformacoesComplementares, complementarySectionHeightCM, false)
 	contentTop := layout.complementaryTop + complementaryContentOffsetCM + shift
 	content := r.selecionarConteudoComplementar(doc)
-	content = r.ajustarInformacoesComplementares(content, doc.InformacoesComplementares.LinhaTributos, bodyRight()-bodyLeft()-3, 6.5, lines)
-	r.desenharMultiplasLinhas(page, bodyLeft(), contentTop, bodyRight()-bodyLeft(), float64(lines)*complementaryLineStepCM*cmPt, "", content, 6.5)
+	content = r.ajustarInformacoesComplementares(content, doc.InformacoesComplementares.LinhaTributos, bodyRight()-bodyLeft()-2*cm(fieldTextInsetCM), complementarySizePt, lines)
+	// O epsilon local evita floor(16.999999...) e a perda de uma linha quando
+	// a altura é exatamente o orçamento de passos complementares; não amplia linhas alocadas.
+	r.desenharMultiplasLinhas(page, bodyLeft(), contentTop, bodyRight()-bodyLeft(), float64(lines)*complementaryLineStepCM*cmPt+1e-6, "", content, complementarySizePt)
 }
 
 func (r *Renderer) desenharCanhoto(page *document.Page, doc presentation.DocumentoDanfse) {

@@ -32,8 +32,8 @@ func TestCarrega_ContagemMunicipios(t *testing.T) {
 		t.Fatalf("Carrega() erro inesperado: %v", err)
 	}
 	n := c.ContagemMunicipios()
-	if n != 5525 {
-		t.Errorf("ContagemMunicipios() = %d, esperado 5525", n)
+	if n != 5572 {
+		t.Errorf("ContagemMunicipios() = %d, esperado 5572", n)
 	}
 }
 
@@ -485,5 +485,63 @@ func TestBuscarMunicipio_UFInvalida(t *testing.T) {
 	}
 	if encontrado {
 		t.Fatal("município com UF inválida não deveria ser considerado encontrado")
+	}
+}
+
+// TestBuscarMunicipio_NomesComApostrofo é um teste de regressão que garante que
+// municípios cujo nome contém apóstrofo (por exemplo "Alta Floresta D'Oeste")
+// estão presentes no catálogo e são resolvidos com nome e UF corretos tanto pela
+// busca em memória (Localidades.BuscarMunicipio) quanto pela busca binária direta
+// nas fatias geradas (BuscarMunicipioGerado).
+func TestBuscarMunicipio_NomesComApostrofo(t *testing.T) {
+	c, err := Carrega()
+	if err != nil {
+		t.Fatalf("Carrega() erro inesperado: %v", err)
+	}
+
+	casos := []struct {
+		codigo int
+		nome   string
+		uf     string
+	}{
+		{1100015, "Alta Floresta D'Oeste", "RO"},
+		{3545803, "Santa Bárbara d'Oeste", "SP"},
+		{4317103, "Sant'Ana do Livramento", "RS"},
+		{5105622, "Mirassol d'Oeste", "MT"},
+		{3515202, "Estrela d'Oeste", "SP"},
+	}
+
+	for _, caso := range casos {
+		caso := caso
+
+		t.Run(caso.nome, func(t *testing.T) {
+			nome, uf, encontrado, err := c.BuscarMunicipio(caso.codigo)
+			if err != nil {
+				t.Fatalf("BuscarMunicipio(%d) erro inesperado: %v", caso.codigo, err)
+			}
+			if !encontrado {
+				t.Fatalf("BuscarMunicipio(%d) esperava encontrado=true", caso.codigo)
+			}
+			if nome != caso.nome {
+				t.Errorf("BuscarMunicipio(%d) nome = %q, esperado %q", caso.codigo, nome, caso.nome)
+			}
+			if uf != caso.uf {
+				t.Errorf("BuscarMunicipio(%d) uf = %q, esperado %q", caso.codigo, uf, caso.uf)
+			}
+
+			nomeGerado, ufGerado, geradoEncontrado, err := BuscarMunicipioGerado(caso.codigo)
+			if err != nil {
+				t.Fatalf("BuscarMunicipioGerado(%d) erro inesperado: %v", caso.codigo, err)
+			}
+			if !geradoEncontrado {
+				t.Fatalf("BuscarMunicipioGerado(%d) esperava encontrado=true", caso.codigo)
+			}
+			if nomeGerado != caso.nome {
+				t.Errorf("BuscarMunicipioGerado(%d) nome = %q, esperado %q", caso.codigo, nomeGerado, caso.nome)
+			}
+			if ufGerado != caso.uf {
+				t.Errorf("BuscarMunicipioGerado(%d) uf = %q, esperado %q", caso.codigo, ufGerado, caso.uf)
+			}
+		})
 	}
 }
